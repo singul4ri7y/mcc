@@ -1,0 +1,53 @@
+%language=C
+%readonly-tables
+%compare-strncmp
+%compare-lengths
+%struct-type
+%define lookup-function-name _lex_keyword_lookup
+%define hash-function-name _lex_keyword_hash
+
+struct _lex_keyword {
+    const char *name;
+    token_type_t type;
+};
+typedef struct _lex_keyword _lex_keyword_t;
+
+%%
+auto,       TOKEN_AUTO
+break,      TOKEN_BREAK
+case,       TOKEN_CASE
+char,       TOKEN_CHARKW
+const,      TOKEN_CONST
+continue,   TOKEN_CONTINUE
+default,    TOKEN_DEFAULT
+do,         TOKEN_DO
+double,     TOKEN_DOUBLE
+else,       TOKEN_ELSE
+enum,       TOKEN_ENUM
+extern,     TOKEN_EXTERN
+float,      TOKEN_FLOAT
+for,        TOKEN_FOR
+goto,       TOKEN_GOTO
+if,         TOKEN_IF
+inline,     TOKEN_INLINE
+int,        TOKEN_INT
+long,       TOKEN_LONG
+register,   TOKEN_REGISTER
+restrict,   TOKEN_RESTRICT
+return,     TOKEN_RETURN
+short,      TOKEN_SHORT
+signed,     TOKEN_SIGNED
+sizeof,     TOKEN_SIZEOF
+static,     TOKEN_STATIC
+struct,     TOKEN_STRUCT
+switch,     TOKEN_SWITCH
+typedef,    TOKEN_TYPEDEF
+union,      TOKEN_UNION
+unsigned,   TOKEN_UNSIGNED
+void,       TOKEN_VOID
+volatile,   TOKEN_VOLATILE
+while,      TOKEN_WHILE
+_Bool,      TOKEN__BOOL
+_Complex,   TOKEN__COMPLEX
+_Imaginary, TOKEN__IMAGINARY
+%%
