@@ -4,6 +4,9 @@ project(MCC VERSION 0.1.0 LANGUAGES C)
 # For compiling perfect keyword lookup hash for lexer
 find_program(GPERF gperf REQUIRED)
 
+# For unit tesing
+find_package(cmocka REQUIRED)
+
 # Set C standard
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -70,6 +73,17 @@ add_executable(mcc ${SOURCE_FILES} ${KEYWORDS_INC})
 
 # Includes
 target_include_directories(mcc PRIVATE "include/" ${KEYWORDS_INC_DIR})
+
+# Unit Testing
+set(TEST_SOURCE_FILES ${SOURCE_FILES})
+list(REMOVE_ITEM TEST_SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/mcc.c")
+
+add_executable(test_lexer tests/unit/test_lexer.c ${TEST_SOURCE_FILES} ${KEYWORDS_INC})
+target_include_directories(test_lexer PRIVATE "include/" ${KEYWORDS_INC_DIR})
+target_link_libraries(test_lexer PRIVATE cmocka::cmocka)
+
+enable_testing()
+add_test(NAME test_lexer COMMAND test_lexer)
 
 # Build type specific flags
 if(build_type STREQUAL "debug")
