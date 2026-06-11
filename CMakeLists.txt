@@ -78,6 +78,9 @@ target_include_directories(mcc PRIVATE "include/" ${KEYWORDS_INC_DIR})
 set(TEST_SOURCE_FILES ${SOURCE_FILES})
 list(REMOVE_ITEM TEST_SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/mcc.c")
 
+# Test files (recursive)
+file(GLOB_RECURSE TEST_FILES CONFIGURE_DEPENDS "tests/unit/*.c")
+
 add_executable(test_lexer tests/unit/test_lexer.c ${TEST_SOURCE_FILES} ${KEYWORDS_INC})
 target_include_directories(test_lexer PRIVATE "include/" ${KEYWORDS_INC_DIR})
 target_link_libraries(test_lexer PRIVATE cmocka::cmocka)

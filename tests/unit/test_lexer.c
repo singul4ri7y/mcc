@@ -6,7 +6,7 @@
 
 #include "lex.h"
 
-#define FILENAME "test"
+#define FILENAME "test.c"
 
 static void expect_kind(lex_t *lx, token_type_t expected) {
     token_t t = lex_scan_token(lx);
@@ -469,31 +469,6 @@ static void test_location_after_newline(void **state) {
     t = lex_scan_token(&lx); assert_int_equal(t.loc.row, 2); assert_int_equal(t.loc.col, 6);
 }
 
-// static void test_peek_does_not_consume(void **state) {
-// 
-//     lex_t lx;
-//     lex_create(&lx, FILENAME, "int x");
-//     token_t p1 = lex_peek(&lx);
-//     token_t p2 = lex_peek(&lx);
-//     assert_int_equal(p1.type, TOKEN_INT);
-//     assert_int_equal(p2.type, TOKEN_INT);
-//     assert_ptr_equal(p1.start, p2.start);
-//     expect_kind(&lx, TOKEN_INT);
-//     expect_kind(&lx, TOKEN_IDENT);
-//     expect_kind(&lx, TOKEN_EOF);
-// }
-
-// static void test_peek_matches_next(void **state) {
-// 
-//     lex_t lx;
-//     lex_create(&lx, FILENAME, "return 42;");
-//     token_t p = lex_peek(&lx);
-//     token_t n = lex_scan_token(&lx);
-//     assert_int_equal(p.type,  n.type);
-//     assert_ptr_equal(p.start, n.start);
-//     assert_int_equal(p.length,   n.length);
-// }
-
 static void test_snippet_function(void **state) {
 
     lex_t lx;
@@ -588,9 +563,6 @@ int main(void) {
         cmocka_unit_test(test_location_line),
         cmocka_unit_test(test_location_col),
         cmocka_unit_test(test_location_after_newline),
-
-        // cmocka_unit_test(test_peek_does_not_consume),
-        // cmocka_unit_test(test_peek_matches_next),
 
         cmocka_unit_test(test_snippet_function),
         cmocka_unit_test(test_snippet_struct),
