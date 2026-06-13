@@ -78,15 +78,18 @@ target_include_directories(mcc PRIVATE "include/" ${KEYWORDS_INC_DIR})
 set(TEST_SOURCE_FILES ${SOURCE_FILES})
 list(REMOVE_ITEM TEST_SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/mcc.c")
 
+enable_testing()
+
 # Test files (recursive)
 file(GLOB_RECURSE TEST_FILES CONFIGURE_DEPENDS "tests/unit/*.c")
 
-add_executable(test_lexer ${TEST_FILES} ${TEST_SOURCE_FILES} ${KEYWORDS_INC})
-target_include_directories(test_lexer PRIVATE "include/" ${KEYWORDS_INC_DIR})
-target_link_libraries(test_lexer PRIVATE cmocka::cmocka)
-
-enable_testing()
-add_test(NAME test_lexer COMMAND test_lexer)
+foreach(TEST_FILE ${TEST_FILES})
+    get_filename_component(TEST_NAME ${TEST_FILE} NAME_WE)
+    add_executable(test_${TEST_NAME} ${TEST_FILE} ${TEST_SOURCE_FILES} ${KEYWORDS_INC})
+    target_include_directories(test_${TEST_NAME} PRIVATE "include/" ${KEYWORDS_INC_DIR})
+    target_link_libraries(test_${TEST_NAME} PRIVATE cmocka::cmocka)
+    add_test(NAME test_${TEST_NAME} COMMAND test_${TEST_NAME})
+endforeach()
 
 # Build type specific flags
 if(build_type STREQUAL "debug")

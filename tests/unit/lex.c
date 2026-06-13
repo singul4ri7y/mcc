@@ -8,6 +8,10 @@
 
 #define FILENAME "test.c"
 
+/******************************************************************************/
+/* Helpers */
+/******************************************************************************/
+
 static void expect_kind(lex_t *lx, token_type_t expected) {
     token_t t = lex_scan_token(lx);
     assert_int_equal(t.type, expected);
@@ -21,8 +25,11 @@ static void expect_text(lex_t *lx, token_type_t expected_kind,
     assert_memory_equal(t.start, expected_text, (size_t)t.length);
 }
 
-static void test_keywords_basic(void **state) {
+/******************************************************************************/
+/* Keywords */
+/******************************************************************************/
 
+static void test_keywords_basic(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "int char float double void short long");
     expect_kind(&lx, TOKEN_INT);
@@ -36,7 +43,6 @@ static void test_keywords_basic(void **state) {
 }
 
 static void test_keywords_control_flow(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "if else for while do switch case default break continue return goto");
     expect_kind(&lx, TOKEN_IF);
@@ -55,7 +61,6 @@ static void test_keywords_control_flow(void **state) {
 }
 
 static void test_keywords_storage_qualifiers(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "static extern inline const volatile restrict auto register");
     expect_kind(&lx, TOKEN_STATIC);
@@ -70,7 +75,6 @@ static void test_keywords_storage_qualifiers(void **state) {
 }
 
 static void test_keywords_aggregate(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "struct union enum typedef sizeof signed unsigned");
     expect_kind(&lx, TOKEN_STRUCT);
@@ -84,7 +88,6 @@ static void test_keywords_aggregate(void **state) {
 }
 
 static void test_keywords_c_extensions(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "_Bool _Complex _Imaginary");
     expect_kind(&lx, TOKEN__BOOL);
@@ -94,18 +97,19 @@ static void test_keywords_c_extensions(void **state) {
 }
 
 static void test_keywords_no_prefix_bleed(void **state) {
-
     lex_t lx;
-
     lex_create(&lx, FILENAME, "iff");   expect_kind(&lx, TOKEN_IDENT);
     lex_create(&lx, FILENAME, "fort");  expect_kind(&lx, TOKEN_IDENT);
     lex_create(&lx, FILENAME, "doing"); expect_kind(&lx, TOKEN_IDENT);
     lex_create(&lx, FILENAME, "intern");expect_kind(&lx, TOKEN_IDENT);
-    lex_create(&lx, FILENAME, "chars"); expect_kind(&lx, TOKEN_IDENT);
+    lex_create(&lx, FILENAME, "chars");     expect_kind(&lx, TOKEN_IDENT);
 }
 
-static void test_identifiers(void **state) {
+/******************************************************************************/
+/* Identifiers */
+/******************************************************************************/
 
+static void test_identifiers(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "foo _bar baz123 __func__ x _");
     expect_text(&lx, TOKEN_IDENT, "foo");
@@ -117,8 +121,11 @@ static void test_identifiers(void **state) {
     expect_kind(&lx, TOKEN_EOF);
 }
 
-static void test_numbers_decimal(void **state) {
+/******************************************************************************/
+/* Numbers */
+/******************************************************************************/
 
+static void test_numbers_decimal(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "0 42 100 99999");
     expect_text(&lx, TOKEN_NUMBER, "0");
@@ -129,7 +136,6 @@ static void test_numbers_decimal(void **state) {
 }
 
 static void test_numbers_hex(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "0xFF 0xDEAD 0XaBcDeF 0x0");
     expect_text(&lx, TOKEN_NUMBER, "0xFF");
@@ -140,7 +146,6 @@ static void test_numbers_hex(void **state) {
 }
 
 static void test_numbers_octal(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "010 077 0755");
     expect_text(&lx, TOKEN_NUMBER, "010");
@@ -150,7 +155,6 @@ static void test_numbers_octal(void **state) {
 }
 
 static void test_numbers_binary(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "0b1010 0B1111 0b0");
     expect_text(&lx, TOKEN_NUMBER, "0b1010");
@@ -160,7 +164,6 @@ static void test_numbers_binary(void **state) {
 }
 
 static void test_numbers_integer_suffixes(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "1u 2U 3l 4L 5ll 6LL 7ul 8UL 9ull 10ULL 11LLU");
     expect_text(&lx, TOKEN_NUMBER, "1u");
@@ -178,7 +181,6 @@ static void test_numbers_integer_suffixes(void **state) {
 }
 
 static void test_numbers_float_decimal(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "3.14 .5 1. 1e10 1.5e-3 2.0E+4");
     expect_text(&lx, TOKEN_NUMBER, "3.14");
@@ -191,7 +193,6 @@ static void test_numbers_float_decimal(void **state) {
 }
 
 static void test_numbers_float_suffixes(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "1.0f 2.0F 3.0l 4.0L");
     expect_text(&lx, TOKEN_NUMBER, "1.0f");
@@ -202,7 +203,6 @@ static void test_numbers_float_suffixes(void **state) {
 }
 
 static void test_numbers_hex_float(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "0x1p+0 0x1.8p+1 0XABCp-4");
     expect_text(&lx, TOKEN_NUMBER, "0x1p+0");
@@ -211,8 +211,11 @@ static void test_numbers_hex_float(void **state) {
     expect_kind(&lx, TOKEN_EOF);
 }
 
-static void test_strings_plain(void **state) {
+/******************************************************************************/
+/* Strings */
+/******************************************************************************/
 
+static void test_strings_plain(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "\"hello\" \"\" \"world\"");
     expect_text(&lx, TOKEN_STRING, "\"hello\"");
@@ -222,7 +225,6 @@ static void test_strings_plain(void **state) {
 }
 
 static void test_strings_escapes_in_span(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "\"\\n\" \"\\t\" \"\\\\\" \"\\\"\"");
     expect_text(&lx, TOKEN_STRING, "\"\\n\"");
@@ -233,7 +235,6 @@ static void test_strings_escapes_in_span(void **state) {
 }
 
 static void test_strings_prefixes(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "L\"wide\" u\"u16\" U\"u32\"");
     expect_text(&lx, TOKEN_STRING, "L\"wide\"");
@@ -243,14 +244,16 @@ static void test_strings_prefixes(void **state) {
 }
 
 static void test_string_unterminated(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "\"oops\n");
     expect_kind(&lx, TOKEN_ERROR);
 }
 
-static void test_char_literals(void **state) {
+/******************************************************************************/
+/* Character literals */
+/******************************************************************************/
 
+static void test_char_literals(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "'a' '\\n' '\\\\' '0'");
     expect_text(&lx, TOKEN_CHAR, "'a'");
@@ -261,7 +264,6 @@ static void test_char_literals(void **state) {
 }
 
 static void test_char_prefixes(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "L'w' u'u' U'U'");
     expect_text(&lx, TOKEN_CHAR, "L'w'");
@@ -270,8 +272,11 @@ static void test_char_prefixes(void **state) {
     expect_kind(&lx, TOKEN_EOF);
 }
 
-static void test_pp_hash(void **state) {
+/******************************************************************************/
+/* Preprocessor */
+/******************************************************************************/
 
+static void test_pp_hash(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "#include <stdio.h>\nint x;");
     expect_kind(&lx, TOKEN_HASH);
@@ -288,7 +293,6 @@ static void test_pp_hash(void **state) {
 }
 
 static void test_pp_hash_hash(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "x ## y");
     expect_kind(&lx, TOKEN_IDENT);
@@ -297,8 +301,11 @@ static void test_pp_hash_hash(void **state) {
     expect_kind(&lx, TOKEN_EOF);
 }
 
-static void test_operators_arithmetic(void **state) {
+/******************************************************************************/
+/* Operators */
+/******************************************************************************/
 
+static void test_operators_arithmetic(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "+ - * / %");
     expect_kind(&lx, TOKEN_PLUS);
@@ -310,7 +317,6 @@ static void test_operators_arithmetic(void **state) {
 }
 
 static void test_operators_increment(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "++ -- += -= *= /= %=");
     expect_kind(&lx, TOKEN_INC);
@@ -324,7 +330,6 @@ static void test_operators_increment(void **state) {
 }
 
 static void test_operators_bitwise(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "& | ^ ~ &= |= ^=");
     expect_kind(&lx, TOKEN_AND);
@@ -338,7 +343,6 @@ static void test_operators_bitwise(void **state) {
 }
 
 static void test_operators_logical(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "&& || !");
     expect_kind(&lx, TOKEN_LOGAND);
@@ -348,7 +352,6 @@ static void test_operators_logical(void **state) {
 }
 
 static void test_operators_comparison(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "== != < <= > >=");
     expect_kind(&lx, TOKEN_EQ);
@@ -361,7 +364,6 @@ static void test_operators_comparison(void **state) {
 }
 
 static void test_operators_shift(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "<< >> <<= >>=");
     expect_kind(&lx, TOKEN_SHL);
@@ -372,7 +374,6 @@ static void test_operators_shift(void **state) {
 }
 
 static void test_operators_member(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, ". -> ...");
     expect_kind(&lx, TOKEN_DOT);
@@ -382,7 +383,6 @@ static void test_operators_member(void **state) {
 }
 
 static void test_operators_assign_and_misc(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "= ? : , ; ( ) [ ] { }");
     expect_kind(&lx, TOKEN_ASGN);
@@ -400,19 +400,20 @@ static void test_operators_assign_and_misc(void **state) {
 }
 
 static void test_operators_maximal_munch(void **state) {
-
     lex_t lx;
-
     lex_create(&lx, FILENAME, ">>="); expect_kind(&lx, TOKEN_SHRASGN); expect_kind(&lx, TOKEN_EOF);
     lex_create(&lx, FILENAME, "<<="); expect_kind(&lx, TOKEN_SHLASGN); expect_kind(&lx, TOKEN_EOF);
     lex_create(&lx, FILENAME, "..."); expect_kind(&lx, TOKEN_ELLIPSIS);  expect_kind(&lx, TOKEN_EOF);
     lex_create(&lx, FILENAME, "->");  expect_kind(&lx, TOKEN_ARROW);     expect_kind(&lx, TOKEN_EOF);
     lex_create(&lx, FILENAME, "++");  expect_kind(&lx, TOKEN_INC); expect_kind(&lx, TOKEN_EOF);
-    lex_create(&lx, FILENAME, "--");  expect_kind(&lx, TOKEN_DEC);expect_kind(&lx,TOKEN_EOF);
+    lex_create(&lx, FILENAME, "--");  expect_kind(&lx, TOKEN_DEC);    expect_kind(&lx,TOKEN_EOF);
 }
 
-static void test_line_comment(void **state) {
+/******************************************************************************/
+/* Comments */
+/******************************************************************************/
 
+static void test_line_comment(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "a // this is a comment\nb");
     expect_text(&lx, TOKEN_IDENT, "a");
@@ -421,7 +422,6 @@ static void test_line_comment(void **state) {
 }
 
 static void test_block_comment(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "a /* comment */ b");
     expect_text(&lx, TOKEN_IDENT, "a");
@@ -430,7 +430,6 @@ static void test_block_comment(void **state) {
 }
 
 static void test_block_comment_multiline(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "a /* line1\n   line2\n   line3 */ b");
     expect_text(&lx, TOKEN_IDENT, "a");
@@ -439,8 +438,11 @@ static void test_block_comment_multiline(void **state) {
     assert_int_equal(t.type, TOKEN_EOF);
 }
 
-static void test_location_line(void **state) {
+/******************************************************************************/
+/* Location tracking */
+/******************************************************************************/
 
+static void test_location_line(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "a\nb\nc");
     token_t t;
@@ -450,7 +452,6 @@ static void test_location_line(void **state) {
 }
 
 static void test_location_col(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "int x;");
     token_t t;
@@ -460,17 +461,19 @@ static void test_location_col(void **state) {
 }
 
 static void test_location_after_newline(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "int\n    x;");
     token_t t;
     t = lex_scan_token(&lx); assert_int_equal(t.loc.row, 1); assert_int_equal(t.loc.col, 1);
     t = lex_scan_token(&lx); assert_int_equal(t.loc.row, 2); assert_int_equal(t.loc.col, 5);
-    t = lex_scan_token(&lx); assert_int_equal(t.loc.row, 2); assert_int_equal(t.loc.col, 6);
+    t = lex_scan_token(&lx);     assert_int_equal(t.loc.row, 2); assert_int_equal(t.loc.col, 6);
 }
 
-static void test_snippet_function(void **state) {
+/******************************************************************************/
+/* Snippets (integration) */
+/******************************************************************************/
 
+static void test_snippet_function(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "int add(int a, int b) { return a + b; }");
     token_type_t expected[] = {
@@ -487,7 +490,6 @@ static void test_snippet_function(void **state) {
 }
 
 static void test_snippet_struct(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "typedef struct { int x; float y; } Point;");
     token_type_t expected[] = {
@@ -502,7 +504,6 @@ static void test_snippet_struct(void **state) {
 }
 
 static void test_snippet_pointer_arithmetic(void **state) {
-
     lex_t lx;
     lex_create(&lx, FILENAME, "p->x = arr[i++];");
     token_type_t expected[] = {
@@ -517,6 +518,7 @@ static void test_snippet_pointer_arithmetic(void **state) {
 
 int main(void) {
     const struct CMUnitTest tests[] = {
+        /* Keywords */
         cmocka_unit_test(test_keywords_basic),
         cmocka_unit_test(test_keywords_control_flow),
         cmocka_unit_test(test_keywords_storage_qualifiers),
@@ -524,8 +526,10 @@ int main(void) {
         cmocka_unit_test(test_keywords_c_extensions),
         cmocka_unit_test(test_keywords_no_prefix_bleed),
 
+        /* Identifiers */
         cmocka_unit_test(test_identifiers),
 
+        /* Numbers */
         cmocka_unit_test(test_numbers_decimal),
         cmocka_unit_test(test_numbers_hex),
         cmocka_unit_test(test_numbers_octal),
@@ -535,17 +539,21 @@ int main(void) {
         cmocka_unit_test(test_numbers_float_suffixes),
         cmocka_unit_test(test_numbers_hex_float),
 
+        /* Strings */
         cmocka_unit_test(test_strings_plain),
         cmocka_unit_test(test_strings_escapes_in_span),
         cmocka_unit_test(test_strings_prefixes),
         cmocka_unit_test(test_string_unterminated),
 
+        /* Character literals */
         cmocka_unit_test(test_char_literals),
         cmocka_unit_test(test_char_prefixes),
 
+        /* Preprocessor */
         cmocka_unit_test(test_pp_hash),
         cmocka_unit_test(test_pp_hash_hash),
 
+        /* Operators */
         cmocka_unit_test(test_operators_arithmetic),
         cmocka_unit_test(test_operators_increment),
         cmocka_unit_test(test_operators_bitwise),
@@ -556,14 +564,17 @@ int main(void) {
         cmocka_unit_test(test_operators_assign_and_misc),
         cmocka_unit_test(test_operators_maximal_munch),
 
+        /* Comments */
         cmocka_unit_test(test_line_comment),
         cmocka_unit_test(test_block_comment),
         cmocka_unit_test(test_block_comment_multiline),
 
+        /* Location tracking */
         cmocka_unit_test(test_location_line),
         cmocka_unit_test(test_location_col),
         cmocka_unit_test(test_location_after_newline),
 
+        /* Snippets */
         cmocka_unit_test(test_snippet_function),
         cmocka_unit_test(test_snippet_struct),
         cmocka_unit_test(test_snippet_pointer_arithmetic),
