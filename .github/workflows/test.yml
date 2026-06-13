@@ -9,34 +9,35 @@
 name: Build and Test Material C Compiler
 
 on:
-    push:
-        branches: [ main, dev ]
-    pull_request:
-        branches: [ main, dev ]
+  push:
+    branches: [ main, dev ]
+  pull_request:
+    branches: [ main, dev ]
 
 jobs:
-    build-n-test:
-        runs-on: ubuntu-latest
+  build-n-test:
+    runs-on: ubuntu-latest
 
-        steps:
-        - uses: actions/checkout@v4
+    steps:
+    - uses: actions/checkout@v4
 
-        - name: Install dependencies
-          run:
-              sudo apt-get update
-              sudo apt-get install -y cmake ninja-build libcmocka0 libcmocka-dev
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake ninja-build libcmocka0 libcmocka-dev gperf
 
-        - name: Create build directory
-          run: mkdir build
+    - name: Create build directory
+      run: mkdir build
 
-        - name: Configure CMake
-          working-directory: ./build
-          run: cmake -G Ninja .. -DMARCH=native -DUNIT_TESTING=ON -DFULL_TESTING=ON
+    - name: Configure CMake
+      working-directory: ./build
+      # Removed unused -D flags to match your CMakeLists.txt
+      run: cmake -G Ninja ..
 
-        - name: Build
-          working-directory: ./build
-          run: ninja
+    - name: Build
+      working-directory: ./build
+      run: ninja
 
-        - name: Run tests
-          working-directory: ./build
-          run: ctest -j$(nproc) --output-on-failure
+    - name: Run tests
+      working-directory: ./build
+      run: ctest -j$(nproc) --output-on-failure
