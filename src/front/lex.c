@@ -44,43 +44,56 @@ static bool _is_at_end(lex_t *restrict lx) {
 
 /* Advance lexer by one character. */
 static char _advance(lex_t *restrict lx) {
+    char ch = '\0';
     if(_is_at_end(lx))
-        return '\0';
+        goto out;
 
-    char ch = *lx->current++;
+    ch = *lx->current++;
     /* Handle row and columns. */
     if(ch == '\n') {  /* newline */
         lx->loc.row++;
         lx->loc.col = 1;
     } else lx->loc.col++;
 
+out:
     return ch;
 }
 
 /* Take a peek at the current character. */
 static char _peek(lex_t *restrict lx) {
+    char ch = '\0';
     if(_is_at_end(lx))
-        return '\0';
+        goto out;
 
-    return *lx->current;
+    ch = *lx->current;
+
+out:
+    return ch;
 }
 
 /* Take a peek at the next character, if there is any. */
 static char _peek_next(lex_t *restrict lx) {
+    char ch = '\0';
     if(_is_at_end(lx))
-        return '\0';
+        goto out;
 
-    return lx->current[1];
+    ch = lx->current[1];
+
+out:
+    return ch;
 }
 
 /* Consume a character and return true if matches. Return false otherwise. */
 static bool _match(lex_t *restrict lx, const char expected) {
+    bool res = false;
     if(_peek(lx) == expected) {
         _advance(lx);
-        return true;
+        res = true;
+        goto out;
     }
 
-    return false;
+out:
+    return res;
 }
 
 /* Is the character a digit? */
@@ -125,17 +138,21 @@ static void _skip_whitespaces_and_comments(lex_t *restrict lx) {
                         if(_advance(lx) == '*' && _advance(lx) == '/')
                             break;
                     }
-                } else return;
+                } else goto end;
             } break;
 
             /* No whitespace or comment. */
-            default: return;
+            default: goto end;
         }
     }
+
+end:
+    return;
 }
 
 /* Consumes exponential section of the number. Returns error message. */
 static const char *_numeric_consume_exp(lex_t *restrict lx, const char exp) {
+    char *error = NULL;
     char ch = _peek(lx);
 
     /* Bitwise XOR with space changes the case of a character. */
@@ -150,19 +167,23 @@ static const char *_numeric_consume_exp(lex_t *restrict lx, const char exp) {
            in decimal. */
         /* Exponent has to have atleast one digit.*/
         ch = _peek(lx);
-        if(ch < '0' || ch > '9')
-            return "exponent have no digit";
+        if(ch < '0' || ch > '9') {
+            error = "exponent have no digit";
+            goto end;
+        }
         /* Consume the digits. */
         while((ch = _peek(lx)) >= '0' && ch <= '9')
             _advance(lx);
     }
 
-    return NULL;
+end:
+    return error;
 }
 
 /* Consume numeric lexemes, such as hexadecimals, octals,
    scientific notations in every form etc. */
 static token_t _numeric(lex_t *restrict lx, const char first) {
+    token_t token;
     char ch;
 
     /* If the number has prefix, e.g. hex/binary/octal. */
@@ -191,8 +212,10 @@ static token_t _numeric(lex_t *restrict lx, const char first) {
 
             /* Consume binary exponent. */
             const char *res = _numeric_consume_exp(lx, 'p');
-            if(res != NULL)  /* some error orccurred */
-                return _error_token(lx, res);
+            if(res != NULL) {  /* some error orccurred */
+                token = _error_token(lx, res);
+                goto out;
+            }
         }
         else if(_match(lx, 'b') || _match(lx, 'B')) {
             /* Consume binary digits. */
@@ -219,12 +242,14 @@ static token_t _numeric(lex_t *restrict lx, const char first) {
 
         /* Consume decimal exponent. */
         const char *res = _numeric_consume_exp(lx, 'e');
-        if(res != NULL)  /* some error happened */
-            return _error_token(lx, res);
+        if(res != NULL) {  /* some error happened */
+            token = _error_token(lx, res);
+            goto out;
+        }
     }
 
     /* Handle suffixes: u U l L f F */
-    /* Cosnider this: 0x1A20p2u (notice the u at the end denoting unsigned).
+    /* Consider this: 0x1A20p2u (notice the u at the end denoting unsigned).
        Which is fine as a token, but is syntactially wrong. This should be
        handled in the parser when we do syntactical analysis. */
     const char *const suffixes = "ulfULF";
@@ -241,7 +266,10 @@ static token_t _numeric(lex_t *restrict lx, const char first) {
         else break;
     }
 
-    return _make_token(lx, TOKEN_NUMBER);
+    token = _make_token(lx, TOKEN_NUMBER);
+
+out:
+    return token;
 }
 
 static token_t _identifier(lex_t *restrict lx) {
@@ -258,48 +286,63 @@ static token_t _identifier(lex_t *restrict lx) {
 
 /* Creates and returns a character literal. */
 static token_t _char(lex_t *restrict lx) {
+    token_t token;
     char ch;
 
     /* Consume the characters for, e.g. U'\u2323'. */
     while((ch = _peek(lx)) != '\'' && !_is_at_end(lx)) {
-        if(ch == '\n')
-            return _error_token(lx, "missing terminating ' character");
+        if(ch == '\n') {
+            token = _error_token(lx, "missing terminating ' character");
+            goto end;
+        }
 
         /* Escape characters. */
         if(ch == '\\') _advance(lx);
         _advance(lx);
     }
 
-    if(_is_at_end(lx))
-        return _error_token(lx, "unterminated character literal");
+    if(_is_at_end(lx)) {
+        token = _error_token(lx, "unterminated character literal");
+        goto end;
+    }
 
     /* Consume ' */
     _advance(lx);
-    return _make_token(lx, TOKEN_CHAR);
+    token = _make_token(lx, TOKEN_CHAR);
+
+end:
+    return token;
 }
 
 /* Consumes and returns a string literal. */
 static token_t _string(lex_t *restrict lx) {
+    token_t token;
     char ch;
 
     /* Consume string characters. */
     while((ch = _peek(lx)) != '"' && !_is_at_end(lx)) {
-        if(ch == '\n')
-            return _error_token(lx, "missing terminating \" character");
+        if(ch == '\n') {
+            token = _error_token(lx, "missing terminating \" character");
+            goto end;
+        }
 
         /* Escape characters. */
         if(ch == '\\') _advance(lx);
         _advance(lx);
     }
 
-    if(_is_at_end(lx))
-        return _error_token(lx, "unterminated string");
+    if(_is_at_end(lx)) {
+        token = _error_token(lx, "unterminated string");
+        goto end;
+    }
 
     /* Consume ' */
     _advance(lx);
-    return _make_token(lx, TOKEN_STRING);
-}
+    token = _make_token(lx, TOKEN_STRING);
 
+end:
+    return token;
+}
 
 
 int lex_create(lex_t *restrict lx, const char *filename, const char *source) {
@@ -312,17 +355,22 @@ int lex_create(lex_t *restrict lx, const char *filename, const char *source) {
 }
 
 token_t lex_scan_token(lex_t *restrict lx) {
+    token_t token;
+
+    /* Remove whitepsaces and comments, we don't need them. */
     _skip_whitespaces_and_comments(lx);
 
     /* New token. */
     lx->start = lx->current;
 
-    if(_is_at_end(lx))
-        return _make_token(lx, TOKEN_EOF);
+    if(_is_at_end(lx)) {
+        token = _make_token(lx, TOKEN_EOF);
+        goto end;
+    }
 
     char ch = _advance(lx);
     /* A number. */
-    if(_is_digit(ch)) return _numeric(lx, ch);
+    if(_is_digit(ch)) { token = _numeric(lx, ch); goto end; }
 
     /* Identifiers, string and char literals. */
     else if(_is_alpha(ch)) {
@@ -333,129 +381,190 @@ token_t lex_scan_token(lex_t *restrict lx) {
             /* A character. */
             if(ch == '\'') {
                 _advance(lx);  /* consume ' */
-                return _char(lx);
+                token = _char(lx);
+                goto end;
             }
             /* A string. */
             else if(ch == '"') {
                 _advance(lx);  /* consume " */
-                return _string(lx);
+                token = _string(lx);
+                goto end;
             }
         }
 
         /* Otherwise it's an identifier. */
-        return _identifier(lx);
+        token = _identifier(lx);
+        goto end;
     }
 
     switch(ch) {
-        case '(': return _make_token(lx, TOKEN_LPAREN);
-        case ')': return _make_token(lx, TOKEN_RPAREN);
-        case '{': return _make_token(lx, TOKEN_LBRACE);
-        case '}': return _make_token(lx, TOKEN_RBRACE);
-        case '[': return _make_token(lx, TOKEN_LSQUARE);
-        case ']': return _make_token(lx, TOKEN_RSQUARE);
-        case ',': return _make_token(lx, TOKEN_COMMA);
-        case ':': return _make_token(lx, TOKEN_COLON);
-        case ';': return _make_token(lx, TOKEN_SEMICOLON);
-        case '?': return _make_token(lx, TOKEN_QUESTION);
-        case '~': return _make_token(lx, TOKEN_NOT);
+        case '(': token = _make_token(lx, TOKEN_LPAREN); goto end;
+        case ')': token = _make_token(lx, TOKEN_RPAREN); goto end;
+        case '{': token = _make_token(lx, TOKEN_LBRACE); goto end;
+        case '}': token = _make_token(lx, TOKEN_RBRACE); goto end;
+        case '[': token = _make_token(lx, TOKEN_LSQUARE); goto end;
+        case ']': token = _make_token(lx, TOKEN_RSQUARE); goto end;
+        case ',': token = _make_token(lx, TOKEN_COMMA); goto end;
+        case ':': token = _make_token(lx, TOKEN_COLON); goto end;
+        case ';': token = _make_token(lx, TOKEN_SEMICOLON); goto end;
+        case '?': token = _make_token(lx, TOKEN_QUESTION); goto end;
+        case '~': token = _make_token(lx, TOKEN_NOT); goto end;
 
         /* Two character operators. */
-        case '*': return _make_token(lx, _match(lx, '=') ?
-            TOKEN_MULASGN : TOKEN_STAR);
-        case '/': return _make_token(lx, _match(lx, '=') ?
-            TOKEN_DIVASGN : TOKEN_SLASH );
-        case '%': return _make_token(lx, _match(lx, '=') ?
-            TOKEN_MODASGN : TOKEN_PERCENT);
-        case '=': return _make_token(lx, _match(lx, '=') ?
-            TOKEN_EQ : TOKEN_ASGN);
-        case '!': return _make_token(lx, _match(lx, '=') ?
-            TOKEN_NE : TOKEN_LOGNOT);
-        case '^': return _make_token(lx, _match(lx, '=') ?
-            TOKEN_XORASGN : TOKEN_XOR);
+        case '*':
+            token = _make_token(lx, _match(lx, '=') ?
+                TOKEN_MULASGN : TOKEN_STAR);
+            goto end;
+
+        case '/':
+            token = _make_token(lx, _match(lx, '=') ?
+                TOKEN_DIVASGN : TOKEN_SLASH);
+            goto end;
+
+        case '%':
+            token = _make_token(lx, _match(lx, '=') ?
+                TOKEN_MODASGN : TOKEN_PERCENT);
+            goto end;
+
+        case '=':
+            token = _make_token(lx, _match(lx, '=') ?
+                TOKEN_EQ : TOKEN_ASGN);
+            goto end;
+
+        case '!':
+            token = _make_token(lx, _match(lx, '=') ?
+                TOKEN_NE : TOKEN_LOGNOT);
+            goto end;
+
+        case '^':
+            token = _make_token(lx, _match(lx, '=') ?
+                TOKEN_XORASGN : TOKEN_XOR);
+            goto end;
+
         // TODO: Handle special preprocessing tokens.
-        case '#': return _make_token(lx, _match(lx, '#') ?
-            TOKEN_HHASH : TOKEN_HASH);
+        case '#':
+            token = _make_token(lx, _match(lx, '#') ?
+                TOKEN_HHASH : TOKEN_HASH);
+            goto end;
 
         case '.': {
             /* '...' token. */
-            if(_match(lx, '.') && _match(lx, '.'))
-                return _make_token(lx, TOKEN_ELLIPSIS);
-            if(_is_digit(_peek(lx)))
-                return _numeric(lx, ch);
-            return _make_token(lx, TOKEN_DOT);
+            if(_peek(lx) == '.' && _peek_next(lx) == '.') {
+                _advance(lx); _advance(lx);
+                token = _make_token(lx, TOKEN_ELLIPSIS);
+                goto end;
+            }
+            if(_is_digit(_peek(lx))) {
+                token = _numeric(lx, ch);
+                goto end;
+            }
+            token = _make_token(lx, TOKEN_DOT);
+            goto end;
         }
 
         case '+': {
-            if(_match(lx, '+')) return _make_token(lx, TOKEN_INC);
-            if(_match(lx, '=')) return _make_token(lx, TOKEN_ADDASGN);
-            return _make_token(lx, TOKEN_PLUS);
+            if(_match(lx, '+')) { token = _make_token(lx, TOKEN_INC); goto end; }
+            if(_match(lx, '=')) { token = _make_token(lx, TOKEN_ADDASGN); goto end; }
+            token = _make_token(lx, TOKEN_PLUS);
+            goto end;
         }
 
         case '-': {
-            if(_match(lx, '-')) return _make_token(lx, TOKEN_DEC);
-            if(_match(lx, '>')) return _make_token(lx, TOKEN_ARROW);
-            if(_match(lx, '=')) return _make_token(lx, TOKEN_SUBASGN);
-            return _make_token(lx, TOKEN_MINUS);
+            if(_match(lx, '-')) { token = _make_token(lx, TOKEN_DEC); goto end; }
+            if(_match(lx, '>')) { token = _make_token(lx, TOKEN_ARROW); goto end; }
+            if(_match(lx, '=')) { token = _make_token(lx, TOKEN_SUBASGN); goto end; }
+            token = _make_token(lx, TOKEN_MINUS);
+            goto end;
         }
 
         case '<': {
             /* << */
             if(_match(lx, '<')) {
                 /* <<= */
-                if (_match(lx, '='))
-                    return _make_token(lx, TOKEN_SHLASGN);
-                return _make_token(lx, TOKEN_SHL);
+                if (_match(lx, '=')) {
+                    token = _make_token(lx, TOKEN_SHLASGN);
+                    goto end;
+                }
+                token = _make_token(lx, TOKEN_SHL);
+                goto end;
             }
 
             /* <= */
-            if(_match(lx, '='))
-                return _make_token(lx, TOKEN_LE);
-            return _make_token(lx, TOKEN_LT);
+            if(_match(lx, '=')) {
+                token = _make_token(lx, TOKEN_LE);
+                goto end;
+            }
+            token = _make_token(lx, TOKEN_LT);
+            goto end;
         }
 
         case '>': {
             /* >> */
             if(_match(lx, '>')) {
                 /* >>= */
-                if (_match(lx, '='))
-                    return _make_token(lx, TOKEN_SHRASGN);
-                return _make_token(lx, TOKEN_SHR);
+                if (_match(lx, '=')) {
+                    token = _make_token(lx, TOKEN_SHRASGN);
+                    goto end;
+                }
+                token = _make_token(lx, TOKEN_SHR);
+                goto end;
             }
 
             /* >= */
-            if(_match(lx, '='))
-                return _make_token(lx, TOKEN_GE);
-            return _make_token(lx, TOKEN_GT);
+            if(_match(lx, '=')) {
+                token = _make_token(lx, TOKEN_GE);
+                goto end;
+            }
+            token = _make_token(lx, TOKEN_GT);
+            goto end;
         }
 
         case '&': {
             /* && */
-            if(_match(lx, '&'))
-                return _make_token(lx, TOKEN_LOGAND);
+            if(_match(lx, '&')) {
+                token = _make_token(lx, TOKEN_LOGAND);
+                goto end;
+            }
 
             /* &= */
-            if(_match(lx, '='))
-                return _make_token(lx, TOKEN_ANDASGN);
-            return _make_token(lx, TOKEN_AND);
+            if(_match(lx, '=')) {
+                token = _make_token(lx, TOKEN_ANDASGN);
+                goto end;
+            }
+            token = _make_token(lx, TOKEN_AND);
+            goto end;
         }
 
         case '|': {
             /* || */
-            if(_match(lx, '|'))
-                return _make_token(lx, TOKEN_LOGOR);
+            if(_match(lx, '|')) {
+                token = _make_token(lx, TOKEN_LOGOR);
+                goto end;
+            }
 
             /* |= */
-            if(_match(lx, '='))
-                return _make_token(lx, TOKEN_ORASGN);
-            return _make_token(lx, TOKEN_OR);
+            if(_match(lx, '=')) {
+                token = _make_token(lx, TOKEN_ORASGN);
+                goto end;
+            }
+            token = _make_token(lx, TOKEN_OR);
+            goto end;
         }
 
-        case '\'': return _char(lx);
-        case '"': return _string(lx);
+        case '\'':
+            token = _char(lx);
+            goto end;
+
+        case '"':
+            token = _string(lx);
+            goto end;
     }
 
     /* Unsupported character. */
-    return _error_token(lx, "unrecognized character");
+    token = _error_token(lx, "unrecognized character");
+
+end:
+    return token;
 }
 
 int lex_scan_tokens(lex_t *restrict lx, buffer_t *restrict buff) {
