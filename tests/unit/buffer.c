@@ -658,10 +658,345 @@ static void test_release_never_created(void **state) {
     buffer_release(&buff);
 }
 
+static void test_release_twice(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+    buffer_release(&buff);
+    /* Second release: buff.data is a dangling pointer, so this is technically
+       undefined behaviour. We zero the struct to simulate a fresh state. */
+    memset(&buff, 0, sizeof(buff));
+    buffer_release(&buff);
+}
+
+
+/******************************************************************************/
+/* buffer_add after shrink_to_fit */
+/******************************************************************************/
+
+static void test_add_after_shrink_empty(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    buffer_shrink_to_fit(&buff);
+    assert_int_equal(buff.capacity, 0);
+    /* data may be NULL after shrinking to 0. */
+
+    int v = 42;
+    int ret = buffer_add(&buff, &v);
+    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(buff.count, 1);
+    assert_int_equal(*(int *)buff.data, 42);
+    /* Capacity should have grown from 0 to BUFFER_INIT_CAPACITY. */
+    assert_int_equal(buff.capacity, BUFFER_INIT_CAPACITY);
+
+    buffer_release(&buff);
+}
+
+static void test_add_after_shrink_then_grow(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    for (int i = 0; i < 100; i++) buffer_add(&buff, &i);
+    assert_int_equal(buff.count, 100);
+
+    buffer_shrink_to_fit(&buff);
+    assert_int_equal(buff.capacity, 100);
+
+    for (int i = 0; i < 50; i++) {
+        int v = i + 200;
+        buffer_add(&buff, &v);
+    }
+    assert_int_equal(buff.count, 150);
+    assert_true(buff.capacity >= 150);
+
+    for (int i = 0; i < 100; i++)
+        assert_int_equal(((int *)buff.data)[i], i);
+    for (int i = 0; i < 50; i++)
+        assert_int_equal(((int *)buff.data)[100 + i], i + 200);
+
+    buffer_release(&buff);
+}
+
+
+/******************************************************************************/
+/* buffer_concat edge cases */
+/******************************************************************************/
+
+static void test_concat_non_char_buffer(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    /* buffer_concat on an int buffer: strlen("abcdef") = 6, 6 / 4 = 1 element.
+       The first 4 bytes "abcd" are copied. */
+    int ret = buffer_concat(&buff, "abcdef");
+    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(buff.count, 1);
+    assert_memory_equal(buff.data, "abcd", 4);
+
+    buffer_release(&buff);
+}
+
+static void test_concat_after_previous_content(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(char));
+
+    buffer_concat(&buff, "Hello ");
+    buffer_concat(&buff, "World!");
+    assert_int_equal(buff.count, 12);
+    assert_memory_equal(buff.data, "Hello World!", 12);
+
+    buffer_release(&buff);
+}
+
+static void test_concat_exact_and_overflow(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(char));
+
+    /* Fill exactly to capacity (64 chars, so 63 chars + null = 63 strlen). */
+    char exact[65];
+    memset(exact, 'A', 63);
+    exact[63] = '\0';
+    buffer_concat(&buff, exact);
+    assert_int_equal(buff.count, 63);
+    assert_int_equal(buff.capacity, 64);
+
+    /* Now concat 1 more character, staying within capacity. */
+    buffer_concat(&buff, "B");
+    assert_int_equal(buff.count, 64);
+    assert_int_equal(buff.capacity, 64);
+
+    /* Concat 1 more character, forcing growth. */
+    buffer_concat(&buff, "C");
+    assert_int_equal(buff.count, 65);
+    assert_int_equal(buff.capacity, 128);
+
+    buffer_release(&buff);
+}
+
+
+/******************************************************************************/
+/* buffer_append edge cases */
+/******************************************************************************/
+
+static void test_append_null_with_zero_count(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    int ret = buffer_append(&buff, NULL, 0);
+    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(buff.count, 0);
+
+    buffer_release(&buff);
+}
+
+static void test_append_exact_capacity_then_more(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(char));
+
+    char block[64];
+    memset(block, 'X', 64);
+
+    int ret = buffer_append(&buff, block, 64);
+    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(buff.count, 64);
+    assert_int_equal(buff.capacity, 64);
+
+    ret = buffer_append(&buff, "!", 1);
+    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(buff.count, 65);
+    assert_int_equal(buff.capacity, 128);
+
+    buffer_release(&buff);
+}
+
+static void test_append_across_multiple_growths(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    int count = 1000;
+    int *data = calloc((size_t)count, sizeof(int));
+    assert_non_null(data);
+    for (int i = 0; i < count; i++) data[i] = i;
+
+    int ret = buffer_append(&buff, data, (size_t)count);
+    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(buff.count, (size_t)count);
+
+    for (int i = 0; i < count; i++)
+        assert_int_equal(((int *)buff.data)[i], i);
+
+    free(data);
+    buffer_release(&buff);
+}
+
+
+/******************************************************************************/
+/* buffer_get edge cases */
+/******************************************************************************/
+
+static void test_get_negative_exact_zero(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    int v = 10;
+    buffer_add(&buff, &v);
+
+    /* -1 on count=1 -> index 0 -> valid. */
+    assert_non_null(buffer_get(&buff, -1));
+    /* -0 is same as 0. */
+    assert_non_null(buffer_get(&buff, -0));
+    /* -count -> index 0. */
+    assert_non_null(buffer_get(&buff, -1));
+
+    buffer_release(&buff);
+}
+
+static void test_get_negative_on_empty(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    /* count=0: -1 -> index -1 -> still out of bounds. */
+    assert_null(buffer_get(&buff, -1));
+    assert_null(buffer_get(&buff, -2));
+    assert_null(buffer_get(&buff, -100));
+
+    buffer_release(&buff);
+}
+
+static void test_get_index_at_boundary(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    for (int i = 0; i < 10; i++) buffer_add(&buff, &i);
+
+    assert_non_null(buffer_get(&buff, 9));
+    assert_null(buffer_get(&buff, 10));
+    assert_null(buffer_get(&buff, 100));
+
+    buffer_release(&buff);
+}
+
+
+/******************************************************************************/
+/* buffer_shrink_to_fit edge cases */
+/******************************************************************************/
+
+static void test_shrink_to_fit_multiple(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    for (int i = 0; i < 10; i++) buffer_add(&buff, &i);
+    buffer_shrink_to_fit(&buff);
+    assert_int_equal(buff.capacity, 10);
+
+    /* Second shrink should be a no-op. */
+    buffer_shrink_to_fit(&buff);
+    assert_int_equal(buff.capacity, 10);
+
+    for (int i = 0; i < 10; i++)
+        assert_int_equal(((int *)buff.data)[i], i);
+
+    buffer_release(&buff);
+}
+
+static void test_shrink_to_fit_then_add(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    for (int i = 0; i < 5; i++) buffer_add(&buff, &i);
+
+    buffer_shrink_to_fit(&buff);
+    assert_int_equal(buff.capacity, 5);
+
+    int v = 99;
+    buffer_add(&buff, &v);
+    assert_int_equal(buff.count, 6);
+    assert_true(buff.capacity >= 6);
+
+    for (int i = 0; i < 5; i++)
+        assert_int_equal(((int *)buff.data)[i], i);
+    assert_int_equal(((int *)buff.data)[5], 99);
+
+    buffer_release(&buff);
+}
+
 
 /******************************************************************************/
 /* BUFFER_FOREACH */
 /******************************************************************************/
+
+static void test_foreach_single_element(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    int v = 42;
+    buffer_add(&buff, &v);
+
+    int count = 0;
+    BUFFER_FOREACH(&buff, int, elem) {
+        assert_int_equal(*elem, 42);
+        count++;
+    }
+    assert_int_equal(count, 1);
+
+    buffer_release(&buff);
+}
+
+static void test_foreach_struct(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(test_struct_t));
+
+    test_struct_t elems[] = {
+        {1, 1.0, "one"},
+        {2, 2.0, "two"},
+    };
+    buffer_add(&buff, &elems[0]);
+    buffer_add(&buff, &elems[1]);
+
+    int i = 0;
+    BUFFER_FOREACH(&buff, test_struct_t, e) {
+        assert_int_equal(e->id, elems[i].id);
+        assert_true(e->value == elems[i].value);
+        assert_string_equal(e->name, elems[i].name);
+        i++;
+    }
+    assert_int_equal(i, 2);
+
+    buffer_release(&buff);
+}
+
+static void test_foreach_with_index_start(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    for (int i = 0; i < 10; i++) buffer_add(&buff, &i);
+
+    /* Start at index 3. */
+    int count = 0;
+    BUFFER_FOREACH(&buff, int, v, 3) {
+        count++;
+    }
+    assert_int_equal(count, 7);
+
+    buffer_release(&buff);
+}
+
+static void test_foreach_with_index_out_of_bounds(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    for (int i = 0; i < 5; i++) buffer_add(&buff, &i);
+
+    /* Start at index beyond count. */
+    int count = 0;
+    BUFFER_FOREACH(&buff, int, v, 10) {
+        (void)v;
+        count++;
+    }
+    assert_int_equal(count, 0);
+
+    buffer_release(&buff);
+}
 
 static void test_foreach_int(void **state) {
     buffer_t buff;
@@ -751,6 +1086,62 @@ static void test_mixed_add_append_concat_get(void **state) {
     assert_int_equal(*(char *)buffer_get(&buff, 0), 'H');
     assert_int_equal(*(char *)buffer_get(&buff, -1), 'd');
     assert_int_equal(*(char *)buffer_get(&buff, 6), 'W');
+
+    buffer_release(&buff);
+}
+
+static void test_add_concat_append_get_sequence(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(char));
+
+    buffer_add(&buff, (char[]){'a'});
+    buffer_concat(&buff, "bc");
+    buffer_append(&buff, "de", 2);
+    assert_int_equal(buff.count, 5);
+    assert_memory_equal(buff.data, "abcde", 5);
+
+    assert_int_equal(*(char *)buffer_get(&buff, 0), 'a');
+    assert_int_equal(*(char *)buffer_get(&buff, 2), 'c');
+    assert_int_equal(*(char *)buffer_get(&buff, -1), 'e');
+    assert_int_equal(*(char *)buffer_get(&buff, -5), 'a');
+
+    buffer_release(&buff);
+}
+
+static void test_fill_shrink_refill(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    for (int i = 0; i < 100; i++) buffer_add(&buff, &i);
+    buffer_shrink_to_fit(&buff);
+
+    /* Remove all elements conceptually by releasing and recreating. */
+    buffer_release(&buff);
+    buffer_create(&buff, sizeof(int));
+
+    for (int i = 0; i < 10; i++) buffer_add(&buff, &i);
+    assert_int_equal(buff.count, 10);
+
+    buffer_release(&buff);
+}
+
+static void test_append_after_retrieve(void **state) {
+    buffer_t buff;
+    buffer_create(&buff, sizeof(int));
+
+    for (int i = 0; i < 5; i++) buffer_add(&buff, &i);
+
+    size_t cnt;
+    void *data = buffer_retrieve(&buff, &cnt);
+    assert_int_equal(cnt, 5);
+    assert_ptr_equal(data, buff.data);
+
+    /* Add more after retrieve. */
+    for (int i = 5; i < 10; i++) buffer_add(&buff, &i);
+    assert_int_equal(buff.count, 10);
+
+    for (int i = 0; i < 10; i++)
+        assert_int_equal(((int *)buff.data)[i], i);
 
     buffer_release(&buff);
 }
@@ -850,17 +1241,48 @@ int main(void) {
         /* buffer_release */
         cmocka_unit_test(test_release_after_create),
         cmocka_unit_test(test_release_never_created),
+        cmocka_unit_test(test_release_twice),
+
+        /* buffer_add after shrink_to_fit */
+        cmocka_unit_test(test_add_after_shrink_empty),
+        cmocka_unit_test(test_add_after_shrink_then_grow),
+
+        /* buffer_concat edge cases */
+        cmocka_unit_test(test_concat_non_char_buffer),
+        cmocka_unit_test(test_concat_after_previous_content),
+        cmocka_unit_test(test_concat_exact_and_overflow),
+
+        /* buffer_append edge cases */
+        cmocka_unit_test(test_append_null_with_zero_count),
+        cmocka_unit_test(test_append_exact_capacity_then_more),
+        cmocka_unit_test(test_append_across_multiple_growths),
+
+        /* buffer_get edge cases */
+        cmocka_unit_test(test_get_negative_exact_zero),
+        cmocka_unit_test(test_get_negative_on_empty),
+        cmocka_unit_test(test_get_index_at_boundary),
+
+        /* buffer_shrink_to_fit edge cases */
+        cmocka_unit_test(test_shrink_to_fit_multiple),
+        cmocka_unit_test(test_shrink_to_fit_then_add),
 
         /* BUFFER_FOREACH */
+        cmocka_unit_test(test_foreach_single_element),
+        cmocka_unit_test(test_foreach_struct),
         cmocka_unit_test(test_foreach_int),
         cmocka_unit_test(test_foreach_empty),
         cmocka_unit_test(test_foreach_with_index),
+        cmocka_unit_test(test_foreach_with_index_start),
+        cmocka_unit_test(test_foreach_with_index_out_of_bounds),
 
         /* BUFFER_GET macro */
         cmocka_unit_test(test_buffer_get_macro),
 
         /* Mixed / integration */
         cmocka_unit_test(test_mixed_add_append_concat_get),
+        cmocka_unit_test(test_add_concat_append_get_sequence),
+        cmocka_unit_test(test_fill_shrink_refill),
+        cmocka_unit_test(test_append_after_retrieve),
         cmocka_unit_test(test_lifecycle_create_add_shrink_retrieve_release),
         cmocka_unit_test(test_negative_index_with_growth),
     };
