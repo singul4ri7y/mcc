@@ -56,3 +56,6 @@ dkms.conf
 
 # build directory
 build/
+
+# VS Code
+.vscode
