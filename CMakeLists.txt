@@ -94,3 +94,66 @@ endif()
 target_compile_definitions(mcc PRIVATE
     PROJECT_VERSION="${PROJECT_VERSION}"
 )
+
+# Unit Testing
+find_package(cmocka REQUIRED)
+option(UNIT_TESTING "Build unit tests" OFF)
+
+# Add tesing unit
+function(add_mcc_test TEST_FILE TEST_OUTPUT_DIR TEST_SOURCE_FILES)
+    #Extract relative path
+    file(RELATIVE_PATH REL_SOURCE_PATH ${CMAKE_SOURCE_DIR}/tests ${TEST_FILE})
+
+    # Get filename w/o extension and directory
+    get_filename_component(TEST_NAME ${REL_SOURCE_PATH} NAME_WE)
+
+    # Get relative directory w/o filename
+    get_filename_component(TEST_DIR ${REL_SOURCE_PATH} DIRECTORY)
+
+    # Create test binary
+    add_executable(${TEST_NAME} ${TEST_FILE} ${TEST_SOURCE_FILES} ${KEYWORDS_INC})
+
+    # Set include
+    target_include_directories(${TEST_NAME} PRIVATE "include/" ${KEYWORDS_INC_DIR})
+
+    # link to cmocka
+    target_link_libraries(${TEST_NAME} PRIVATE cmocka::cmocka)
+
+    # Set test output directory
+    set_target_properties(${TEST_NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}")
+
+    # Enable address sanitizer and silent unused parameter error
+    if(MSVC)
+        # Remove complaints about "unused parameter `void **state`" with
+        # `/wd4100` flag
+        target_compile_options(${TEST_NAME} PRIVATE /fsanitize=address /wd4100)
+        target_link_options(${TEST_NAME} PRIVATE /fsanitize=address)
+    else()
+        target_compile_options(${TEST_NAME} PRIVATE -fsanitize=address
+            -fno-omit-frame-pointer -Wno-unused-parameter)
+        target_link_options(${TEST_NAME} PRIVATE -fsanitize=address)
+    endif()
+
+    add_test(
+        NAME "${TEST_DIR}/${TEST_NAME}"
+        COMMAND "${TEST_OUTPUT_DIR}/${TEST_NAME}"
+    )    
+endfunction()
+
+if(UNIT_TESTING)
+    enable_testing()
+
+    set(TEST_OUTPUT_DIR "${CMAKE_BINARY_DIR}/tests/unit")
+    file(MAKE_DIRECTORY ${TEST_OUTPUT_DIR})
+
+    # Source files for tests (all src/*.c except mcc.c)
+    set(TEST_SOURCE_FILES ${SOURCE_FILES})
+    list(REMOVE_ITEM TEST_SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/mcc.c")
+
+    # Unit test files
+    file(GLOB_RECURSE TEST_FILES CONFIGURE_DEPENDS "tests/unit/*.c")
+
+    foreach(TEST_FILE ${TEST_FILES})
+        add_mcc_test("${TEST_FILE}" ${TEST_OUTPUT_DIR} "${TEST_SOURCE_FILES}")
+    endforeach()
+endif()
