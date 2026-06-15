@@ -24,8 +24,7 @@
 
 
 /* Initializes buffer structure. */
-int buffer_create(buffer_t *restrict buff, int n)
-{
+int buffer_create(buffer_t *restrict buff, int n) {
     int res = MCC_OK;
     _NOARG(buff, res);
 
@@ -76,7 +75,7 @@ int buffer_concat(buffer_t *restrict buff, void *data) {
     }
 
     /* Copy as pure string buffer. */
-    memcpy((char *) buff->data + (buff->count * buff->n), data, count);
+    memcpy((char *) buff->data + (buff->count * buff->n), data, count * buff->n);
     buff->count += count;
 
 out:
@@ -104,7 +103,7 @@ out:
 }
 
 /* Get element data denoted by index. */
-void *buffer_get(buffer_t *restrict buff, ptrdiff_t index) {
+void *buffer_get(buffer_t *restrict buff, int index) {
     void *res = NULL;
     if(buff == NULL) goto out;
 

@@ -32,15 +32,13 @@
     BUFFER_FOREACH0)(__VA_ARGS__)
 
 
-
 /* Represent any type of buffer of any type. */
 typedef struct buffer {
-    void *data;                  // The buffer
-    size_t capacity;             // How many elements were allocated?
-    size_t count;                // Element count in the buffer
-    int n;                       // Size of a single element
+    void *data;                  /* The buffer */
+    size_t capacity;             /* How many elements were allocated? */
+    size_t count;                /* Element count in the buffer */
+    int n;                       /* Size of a single element */
 } buffer_t;
-
 
 
 /* Initializes buffer structure. */
@@ -56,7 +54,7 @@ int buffer_concat(buffer_t *restrict buff, void *data);
 int buffer_append(buffer_t *restrict buff, void *data, size_t count);
 
 /* Get element data denoted by index. */
-void *buffer_get(buffer_t *restrict buff, ptrdiff_t index);
+void *buffer_get(buffer_t *restrict buff, int index);
 
 /* Retrieve buffer pointer and count from structure. */
 /* NOTE: It is always recommended to add a terminator character using
