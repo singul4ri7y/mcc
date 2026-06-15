@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 4.3)
+cmake_minimum_required(VERSION 3.20)
 project(MCC VERSION 0.1.0 LANGUAGES C)
 
 # For compiling perfect keyword lookup hash for lexer
@@ -137,7 +137,7 @@ function(add_mcc_test TEST_FILE TEST_OUTPUT_DIR TEST_SOURCE_FILES)
     add_test(
         NAME "${TEST_DIR}/${TEST_NAME}"
         COMMAND "${TEST_OUTPUT_DIR}/${TEST_NAME}"
-    )    
+    )
 endfunction()
 
 if(UNIT_TESTING)
