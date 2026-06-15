@@ -8,7 +8,7 @@ int compile_file(const char *in_name, const char *out_name, int flags) {
 
 int main() {
     lex_t lx;
-    lex_create(&lx, "main.c", "/int main() {\nauto x = 0x1'0aaa.8p-10ulllFLU; \nreturn 0;\n/* comment\n */\n_Bool;\n\"this is a string\"; 'a char; } ident");
+    lex_create(&lx, "main.c", "/*/int main() {\nauto x = 0x1'0aaa.8p-10ulllFLU; \nreturn 0;\n/* comment\n */\n_Bool;\n\"this is a string\"; 'a char; } ident");
 
     buffer_t buff;
     BUFFER_CREATE(&buff, token_t);

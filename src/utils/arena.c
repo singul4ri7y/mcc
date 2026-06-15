@@ -135,7 +135,7 @@ out:
     return res;
 }
 
-/* Allocate an arena buffer and copy full string to the arena buffer. */
+/* Allocate an arena buffer and copy full string. */
 char *arena_strdup(arena_t *restrict arena, const char *s) {
     size_t n = strlen(s);
     return arena_strndup(arena, s, n);

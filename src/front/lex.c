@@ -134,6 +134,8 @@ static void _skip_whitespaces_and_comments(lex_t *restrict lx) {
                 }
                 /* For C style multiline comments. */
                 else if(_peek_next(lx) == '*') {
+                    _advance(lx);  /* / */
+                    _advance(lx);  /* * */
                     while(!_is_at_end(lx)) {
                         if(_advance(lx) == '*' && _advance(lx) == '/')
                             break;

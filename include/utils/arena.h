@@ -50,7 +50,7 @@ void arena_reset(arena_t *restrict arena);
 /* Allocate an arena buffer and copy n character of the given string. */
 char *arena_strndup(arena_t *restrict arena, const char *s, size_t n);
 
-/* Allocate an arena buffer and copy full string to the arena buffer. */
+/* Allocate an arena buffer and copy full string. */
 char *arena_strdup(arena_t *restrict arena, const char *s);
 
 /* Release/destroy/free an arena. */
