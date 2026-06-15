@@ -11,4 +11,7 @@
 /* Not enough memory. */
 #define MCC_NOMEM          1
 
+/* No argument provided. */
+#define MCC_NOARG          2
+
 #endif  // MCC_STATUS_H
