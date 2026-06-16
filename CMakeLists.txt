@@ -59,6 +59,7 @@ set(KEYWORDS_INC ${KEYWORDS_INC_DIR}/keywords.c.inc)
 
 add_custom_command(
     OUTPUT ${KEYWORDS_INC}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${KEYWORDS_INC_DIR}
     COMMAND ${GPERF} ${KEYWORDS_GPERF} > ${KEYWORDS_INC}
     DEPENDS ${KEYWORDS_GPERF}
     COMMENT "Generating keyword perfect hash for lexer"
