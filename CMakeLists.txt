@@ -25,12 +25,16 @@ endif()
 
 # Compiler warnings and other flags
 if(MSVC)
+    # C99 features in MSVC is a hit or miss.
+    set(CMAKE_C_STANDARD 11)
+
     # Haswell uArch for MSVC
     if(NOT ARCH)
         set(ARCH AVX2 CACHE STRING "Microarchitecture type for MSVC")
     endif()
 
-    add_compile_options(/W4 /WX /favor:AMD64 /arch:${ARCH})
+    add_compile_options(/W4 /WX /favor:AMD64 /arch:${ARCH}
+        /Zc:preprocessor)
 else()
     add_compile_options(-pedantic -mavx2 -Wall -Wextra
         -Wformat-security -Wundef -Wuninitialized -Wunused)

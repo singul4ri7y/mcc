@@ -24,12 +24,12 @@
 #define BUFFER_FOREACH0(buff, type, value)                                    \
     BUFFER_FOREACHi(buff, type, value, 0)
 
-#ifndef __MACRO
-#define __MACRO(_1, _2, _3, _4, FN, ...)  FN
-#endif  // __MACRO
+#ifndef _BUFFER_FOREACH_EXPAND
+#define _BUFFER_FOREACH_EXPAND(_1, _2, _3, _4, FN, ...)  FN
+#endif  // _BUFFER_FOREACH_EXPAND
 
-#define BUFFER_FOREACH(...) __MACRO(__VA_ARGS__, BUFFER_FOREACHi,             \
-    BUFFER_FOREACH0)(__VA_ARGS__)
+#define BUFFER_FOREACH(...) _BUFFER_FOREACH_EXPAND(__VA_ARGS__,               \
+    BUFFER_FOREACHi, BUFFER_FOREACH0)(__VA_ARGS__)
 
 
 /* Represent any type of buffer of any type. */
