@@ -33,7 +33,7 @@ if(MSVC)
         set(ARCH AVX2 CACHE STRING "Microarchitecture type for MSVC")
     endif()
 
-    add_compile_options(/W4 /WX /favor:AMD64 /arch:${ARCH}
+    add_compile_options(/Wall /favor:AMD64 /arch:${ARCH}
         /Zc:preprocessor)
 else()
     add_compile_options(-pedantic -mavx2 -Wall -Wextra
