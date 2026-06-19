@@ -1,4 +1,4 @@
-%language=C
+%language=ANSI-C
 %readonly-tables
 %compare-strncmp
 %compare-lengths
