@@ -2,9 +2,9 @@
 #include "utils/buffer.h"
 #include "lex.h"
 
-int compile_file(const char *in_name, const char *out_name, int flags) {
-    return 0;
-}
+// int compile_file(const char *in_name, const char *out_name, int flags) {
+//     return 0;
+// }
 
 int main() {
     lex_t lx;

@@ -25,12 +25,16 @@ endif()
 
 # Compiler warnings and other flags
 if(MSVC)
+    # C99 features in MSVC is a hit or miss.
+    set(CMAKE_C_STANDARD 11)
+
     # Haswell uArch for MSVC
     if(NOT ARCH)
         set(ARCH AVX2 CACHE STRING "Microarchitecture type for MSVC")
     endif()
 
-    add_compile_options(/W4 /WX /favor:AMD64 /arch:${ARCH})
+    add_compile_options(/Wall /favor:AMD64 /arch:${ARCH}
+        /Zc:preprocessor)
 else()
     add_compile_options(-pedantic -mavx2 -Wall -Wextra
         -Wformat-security -Wundef -Wuninitialized -Wunused)
@@ -60,7 +64,7 @@ set(KEYWORDS_INC ${KEYWORDS_INC_DIR}/keywords.c.inc)
 add_custom_command(
     OUTPUT ${KEYWORDS_INC}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${KEYWORDS_INC_DIR}
-    COMMAND ${GPERF} ${KEYWORDS_GPERF} > ${KEYWORDS_INC}
+    COMMAND ${GPERF} ${KEYWORDS_GPERF} -C -L ANSI-C > ${KEYWORDS_INC}
     DEPENDS ${KEYWORDS_GPERF}
     COMMENT "Generating keyword perfect hash for lexer"
 )
