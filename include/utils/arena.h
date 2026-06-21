@@ -11,8 +11,15 @@
 #endif  // ARENA_DEFAULT_BLOCK_SIZE
 
 
+#define ARENA_ALIGNOF(type)            offsetof(struct { char c; type x; }, x)
+#define ARENA_NEW(arena, type)         (type *) arena_calloc(arena, 1,        \
+    sizeof(type), ARENA_ALIGNOF(type))
+#define ARENA_NEW_N(arena, type, n)    (type *) arena_calloc(arena, n,        \
+    sizeof(type), ARENA_ALIGNOF(type))
+
+
 /* realloc-ing may move memory to a different location, making allocs from
-   arena dangling pointers. Hence, use a reversed linked list of blocks. */
+   arena dangling pointers. Hence, use a linked list of blocks. */
 typedef struct arena_block {
     struct arena_block *next;
     size_t capacity;
@@ -25,8 +32,7 @@ typedef struct arena_block {
 
 /* Arena. */
 typedef struct arena {
-    /* We will be using a reversed linked list. Old allocated blocks will be
-       at the end. */
+    arena_block_t *head;
     arena_block_t *tail;
     size_t block_size;
 } arena_t;
@@ -34,6 +40,24 @@ typedef struct arena {
 
 /* Create an arena. */
 int arena_create(arena_t *restrict arena, size_t block_size);
+
+/* Reallocate memory in the arena. */
+/* The way pointers work in
+ *      |----|--|--|--|-----------------|
+ *      ^    ^  ^  ^  ^
+ *      1    2  3  4  5
+ * 1    : original pointer
+ * 1 - 5: total offset after alignment
+ * 2 - 3: space to store the block pointer where memory was allocated
+ * 3 - 4: space to store the memory offset in the block
+ * 4 - 5: space to store the size of the allocation
+ * 5    : aligned memory address
+ */
+void *arena_realloc(
+    arena_t *restrict arena,
+    void *buff,
+    size_t size, size_t align
+);
 
 /* Allocate memory with address aligned to given size in the arena. */
 void *arena_malloc(arena_t *restrict arena, size_t size, size_t align);

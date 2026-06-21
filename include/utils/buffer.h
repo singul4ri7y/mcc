@@ -4,6 +4,7 @@
 #define MCC_BUFFER_H
 
 #include <stddef.h>
+#include "utils/arena.h"
 
 
 /* Initial capacity. */
@@ -35,6 +36,7 @@
 /* Represent any type of buffer of any type. */
 typedef struct buffer {
     void *data;                  /* The buffer */
+    arena_t *arena;              /* When using arena allocation. */
     size_t capacity;             /* How many elements were allocated? */
     size_t count;                /* Element count in the buffer */
     int n;                       /* Size of a single element */
@@ -66,6 +68,9 @@ void *buffer_retrieve(buffer_t *restrict buff, size_t *restrict count);
 /* May mess up memory size alignment. Hence, recommended to use when buffer is
  * being returned or data is getting retrieved. */
 void buffer_shrink_to_fit(buffer_t *restrict buff);
+
+/* Migrate buffer to an arena and use arena allocations afterwards. */
+int buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena);
 
 /* Destroy a buffer. */
 void buffer_release(buffer_t *restrict buff);
