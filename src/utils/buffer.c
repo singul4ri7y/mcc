@@ -151,7 +151,6 @@ out:
     return;
 }
 
-
 /* Migrate buffer to an arena and use arena allocations afterwards. */
 int buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena) {
     int res = MCC_OK;

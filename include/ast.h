@@ -18,7 +18,6 @@ typedef enum node_kind {
 
 /* Represents a single AST node. */
 typedef struct node {
-    struct node *next;
     node_span_t span;
     node_kind_t kind;
 } node_t;
