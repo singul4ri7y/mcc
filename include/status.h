@@ -14,4 +14,7 @@
 /* No argument provided. */
 #define MCC_NOARG          2
 
+/* No data. */
+#define MCC_NODATA         3
+
 #endif  // MCC_STATUS_H

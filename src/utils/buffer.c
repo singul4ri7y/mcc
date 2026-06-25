@@ -23,17 +23,25 @@
     }
 
 
+static void *_buffer_realloc(buffer_t *restrict buff, void *ptr, size_t size) {
+    return buff->arena != NULL ?
+        arena_realloc(buff->arena, ptr, size, 0) :
+        realloc(ptr, size);
+}
+
+
 /* Initializes buffer structure. */
 int buffer_create(buffer_t *restrict buff, int n) {
     int res = MCC_OK;
     _NOARG(buff, res);
 
+    buff->arena = NULL;
     buff->count = 0;
     buff->n = n;
 
     /* Initial allocation. */
     buff->capacity = _GROW_CAPACITY(0);
-    buff->data = realloc(NULL, buff->capacity * buff->n);
+    buff->data = _buffer_realloc(buff, NULL, buff->capacity * buff->n);
     _REPORT(buff->data, res);
 
 out:
@@ -48,7 +56,7 @@ int buffer_add(buffer_t *restrict buff, void *restrict data) {
     /* Increase buffer capacity if need be. */
     if(buff->count + 1 > buff->capacity) {
         buff->capacity = _GROW_CAPACITY(buff->capacity);
-        buff->data     = realloc(buff->data, buff->capacity * buff->n);
+        buff->data = _buffer_realloc(buff, buff->data, buff->capacity * buff->n);
         _REPORT(buff->data, res);
     }
 
@@ -70,7 +78,7 @@ int buffer_concat(buffer_t *restrict buff, void *data) {
     /* Keep increasing buffer until it's OK. */
     while(buff->count + count > buff->capacity) {
         buff->capacity = _GROW_CAPACITY(buff->capacity);
-        buff->data     = realloc(buff->data, buff->capacity * buff->n);
+        buff->data = _buffer_realloc(buff, buff->data, buff->capacity * buff->n);
         _REPORT(buff->data, res);
     }
 
@@ -90,7 +98,7 @@ int buffer_append(buffer_t *restrict buff, void *data, size_t count) {
     /* Keep increasing buffer until it's OK. */
     while(buff->count + count > buff->capacity) {
         buff->capacity = _GROW_CAPACITY(buff->capacity);
-        buff->data     = realloc(buff->data, buff->capacity * buff->n);
+        buff->data = _buffer_realloc(buff, buff->data, buff->capacity * buff->n);
         _REPORT(buff->data, res);
     }
 
@@ -136,15 +144,38 @@ out:
 void buffer_shrink_to_fit(buffer_t *restrict buff) {
     if(buff == NULL) goto out;
 
-    buff->data = realloc(buff->data, buff->count * buff->n);
+    buff->data = _buffer_realloc(buff, buff->data, buff->count * buff->n);
     buff->capacity = buff->count;
 
 out:
     return;
 }
 
+/* Migrate buffer to an arena and use arena allocations afterwards. */
+int buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena) {
+    int res = MCC_OK;
+    if(buff->data == NULL) {
+        res = -MCC_NODATA;
+        goto out;
+    }
+
+    buff->arena = arena;
+    void *migrated_ptr = arena_strndup(arena, buff->data, buff->count * buff->n);
+    if(migrated_ptr == NULL) {
+        res = -MCC_NOMEM;
+        goto out;
+    }
+
+    /* Free buffer data as we no longer need it.*/
+    free(buff->data);
+    buff->data = migrated_ptr;
+
+out:
+    return res;
+}
+
 /* Destroy a buffer. */
 void buffer_release(buffer_t *restrict buff) {
-    if(buff != NULL && buff->data)
+    if(buff != NULL && buff->data != NULL)
         free(buff->data);
 }
