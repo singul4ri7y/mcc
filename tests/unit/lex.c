@@ -597,7 +597,7 @@ static void test_operators_arithmetic(void **state) {
     lex_create(&lx, FILENAME, "+ - * / %");
     expect_kind(&lx, TOKEN_PLUS);
     expect_kind(&lx, TOKEN_MINUS);
-    expect_kind(&lx, TOKEN_STAR);
+    expect_kind(&lx, TOKEN_ASTERISK);
     expect_kind(&lx, TOKEN_SLASH);
     expect_kind(&lx, TOKEN_PERCENT);
     expect_kind(&lx, TOKEN_EOF);
@@ -957,7 +957,7 @@ static void test_scan_tokens_empty(void **state) {
     buffer_t buff;
     BUFFER_CREATE(&buff, token_t);
     int ret = lex_scan_tokens(&lx, &buff);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 1);  /* just TOKEN_EOF */
 
     token_t *tok = (token_t *)buff.data;
@@ -973,7 +973,7 @@ static void test_scan_tokens_simple(void **state) {
     buffer_t buff;
     BUFFER_CREATE(&buff, token_t);
     int ret = lex_scan_tokens(&lx, &buff);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
 
     token_type_t expected[] = {
         TOKEN_INT, TOKEN_IDENT, TOKEN_ASGN, TOKEN_NUMBER, TOKEN_SEMICOLON,
@@ -995,7 +995,7 @@ static void test_scan_tokens_with_errors(void **state) {
     buffer_t buff;
     BUFFER_CREATE(&buff, token_t);
     int ret = lex_scan_tokens(&lx, &buff);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 4);  /* INT, ERROR, IDENT, EOF */
 
     token_t *tok = (token_t *)buff.data;
@@ -1014,7 +1014,7 @@ static void test_scan_tokens_unterminated_string(void **state) {
     buffer_t buff;
     BUFFER_CREATE(&buff, token_t);
     int ret = lex_scan_tokens(&lx, &buff);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     /* ERROR token for unterminated string, then EOF. */
     assert_int_equal(buff.count, 2);
 

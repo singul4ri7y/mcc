@@ -4,6 +4,7 @@
 #define MCC_BUFFER_H
 
 #include <stddef.h>
+#include "status.h"
 #include "utils/arena.h"
 
 
@@ -14,7 +15,13 @@
 #define BUFFER_CREATE(buff, type)        buffer_create(buff, sizeof(type))    \
 
 /* Get an element from buffer. */
-#define BUFFER_GET(buff, type, index)    (type *) buffer_get(buff, index)     \
+#define BUFFER_GET(buff, type, index)    ((type *) buffer_get(buff, index))
+
+/* Pop from buffer. */
+#define BUFFER_POP(buff, type)    ((type *) buffer_pop(buff))
+
+/* Get the final element of the buffer. */
+#define BUFFER_BACK(buff, type)    ((type *) buffer_back(buff))
 
 /* Foreach loop to iterate over the buffer. */
 #define BUFFER_FOREACHi(buff, type, value, __i)                               \
@@ -44,19 +51,25 @@ typedef struct buffer {
 
 
 /* Initializes buffer structure. */
-int buffer_create(buffer_t *restrict buff, int n);
+status_t buffer_create(buffer_t *restrict buff, int n);
 
 /* Pushes a single element to the buffer. */
-int buffer_add(buffer_t *restrict buff, void *restrict data);
+status_t buffer_add(buffer_t *restrict buff, void *restrict data);
 
 /* Concatenates a NULL terminated buffer. */
-int buffer_concat(buffer_t *restrict buff, void *data);
+status_t buffer_concat(buffer_t *restrict buff, void *data);
 
 /* Pushes list of elements to the buffer. */
-int buffer_append(buffer_t *restrict buff, void *data, size_t count);
+status_t buffer_append(buffer_t *restrict buff, void *data, size_t count);
+
+/* Pop from buffer. */
+void *buffer_pop(buffer_t *restrict buff);
 
 /* Get element data denoted by index. */
 void *buffer_get(buffer_t *restrict buff, int index);
+
+/* Get the final element of the buffer. */
+void *buffer_back(buffer_t *restrict buff);
 
 /* Retrieve buffer pointer and count from structure. */
 /* NOTE: It is always recommended to add a terminator character using
@@ -70,7 +83,7 @@ void *buffer_retrieve(buffer_t *restrict buff, size_t *restrict count);
 void buffer_shrink_to_fit(buffer_t *restrict buff);
 
 /* Migrate buffer to an arena and use arena allocations afterwards. */
-int buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena);
+status_t buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena);
 
 /* Destroy a buffer. */
 void buffer_release(buffer_t *restrict buff);

@@ -1,20 +1,31 @@
 #ifndef MCC_STATUS_H
 #define MCC_STATUS_H
 
-/* Only status of 0 refers OK. Generally, negative integer is returned in case
-   of errors. */
-#define MCC_ISOK(expr)    ((expr) >= 0)
+/* Only status of 0 refers OK. Negative integer is returned in case of 
+   errors. */
+#define STATUS_ISOK(expr)    ((expr) == 0)
 
-/* Positive status. */
-#define MCC_OK             0
+typedef enum status {
+   /* All OK. */
+   STATUS_OK = 0,
 
-/* Not enough memory. */
-#define MCC_NOMEM          1
+   /* Not enough memory. */
+   STATUS_NOMEM = -1,
 
-/* No argument provided. */
-#define MCC_NOARG          2
+   /* No argument provided. */
+   STATUS_NOARG = -2,
 
-/* No data. */
-#define MCC_NODATA         3
+   /* Invalid argument. */
+   STATUS_INVARG = -3,
+
+   /* No data. */
+   STATUS_NODATA = -4,
+
+   /* Had parsing error. */
+   STATUS_PARSERR = -5,
+
+   /* No scope exists. */
+   STATUS_NOSCOPE = -6
+} status_t;
 
 #endif  // MCC_STATUS_H

@@ -1,7 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "utils/arena.h"
-#include "status.h"
 
 
 /* Every address in arena comes with a metadata attached -> The block address
@@ -10,29 +9,7 @@
     sizeof(size_t))
 
 
-static size_t _align_offset(size_t n, size_t align) {
-    size_t offset = sizeof(void *);
-    if(align == 0) goto out;
-
-    /* I think I will forget again why this formulae works for memory alignment.
-       If we don't add (align - 1), we get an aligned offset but smaller/lower.
-       Say, if n = 73, we get 72 as a result. The reason there is a subtract 1
-       when we are adding align is because if n already perfectly aligned, we
-       still get the next aligned value, e.g. if n = 64, we get 72 as a result
-       if alignment is 8, even though 64 is already aligned. Subtracting 1 while
-       adding fixes that. */
-    /* align will be always a power of 2. So, align - 1 -> All the bits set
-       after the power of 2 bit, bitwise not will flip all the bits. Basically
-       bitwise and-ing ~(align - 1) will chop off all the LSBs before the power
-       of 2 bit, leaving only the power of 2 bit (if there is any) and the
-       MSBs. */
-    offset = (n + align - 1) & ~(align - 1);
-
-out:
-    return offset;
-}
-
-static arena_block_t *_create_new_block(size_t capacity) {
+static arena_block_t *create_new_block(size_t capacity) {
     arena_block_t *block = (arena_block_t *) malloc(sizeof(*block) + capacity);
     if(block == NULL) goto out;
 
@@ -46,8 +23,8 @@ out:
 
 
 /* Create an arena. */
-int arena_create(arena_t *restrict arena, size_t block_size) {
-    int res = MCC_OK;
+status_t arena_create(arena_t *restrict arena, size_t block_size) {
+    status_t res = STATUS_OK;
     arena->head = NULL;
     arena->tail = NULL;
     arena->block_size = block_size ? block_size : ARENA_DEFAULT_BLOCK_SIZE;
@@ -151,7 +128,7 @@ void *arena_realloc(
     if(size + align > capacity)
         capacity = size + align;
 
-    block = _create_new_block(capacity);
+    block = create_new_block(capacity);
     if(block == NULL)
         goto end;
 
@@ -170,6 +147,18 @@ void *arena_realloc(
 
 calc_addr:
     /* Align the address while keeping enough space to store metadata. */
+    /* I think I will forget again why this formulae works for memory alignment.
+       If we don't add (align - 1), we get an aligned offset but smaller/lower.
+       Say, if n = 73, we get 72 as a result. The reason there is a subtract 1
+       when we are adding align is because if n already perfectly aligned, we
+       still get the next aligned value, e.g. if n = 64, we get 72 as a result
+       if alignment is 8, even though 64 is already aligned. Subtracting 1 while
+       adding fixes that. */
+    /* align will be always a power of 2. So, align - 1 -> All the bits set
+       after the power of 2 bit, bitwise not will flip all the bits. Basically
+       bitwise and-ing ~(align - 1) will chop off all the LSBs before the power
+       of 2 bit, leaving only the power of 2 bit (if there is any) and the
+       MSBs. */
     res = (void *) (((uintptr_t) ptr + _ARENA_METADATA + align - 1) & ~(align - 1));
 
 inject_metadata:

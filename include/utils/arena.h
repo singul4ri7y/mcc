@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "status.h"
 
 /* Default block size. */
 #ifndef ARENA_DEFAULT_BLOCK_SIZE
@@ -39,7 +40,7 @@ typedef struct arena {
 
 
 /* Create an arena. */
-int arena_create(arena_t *restrict arena, size_t block_size);
+status_t arena_create(arena_t *restrict arena, size_t block_size);
 
 /* Reallocate memory in the arena. */
 /* The way pointers work in
