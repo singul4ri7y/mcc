@@ -96,7 +96,7 @@ void *arena_realloc(
         if(align != orig_align) goto end;
         if(size == orig_size) { res = buff; goto end; }
 
-        /* If we are shrinking the size (or provided the same size). */
+        /* If we are shrinking the size. */
         if(size < orig_size) {
             /* Memory location does not change. */
             res = buff;
