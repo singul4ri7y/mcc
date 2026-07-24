@@ -1,23 +1,29 @@
 #include <stdio.h>
 #include "utils/buffer.h"
 #include "lex.h"
+#include "utils/arena.h"
 
 // int compile_file(const char *in_name, const char *out_name, int flags) {
 //     return 0;
 // }
 
 int main() {
-    lex_t lx;
-    lex_create(&lx, "main.c", "int main() {\nauto x = 0x1'0aaa.8p-10ulllFLU; \nreturn 0;\n/* comment\n */\n_Bool;\n\"this is a string\"; 'a char; } ident");
+    struct arena a;
+    arena_create(&a, 256);
 
-    buffer_t buff;
-    BUFFER_CREATE(&buff, token_t);
-    lex_scan_tokens(&lx, &buff);
+    /* Allocate first object */
+    void *p = arena_malloc(&a, 64, 8);
 
-    BUFFER_FOREACH(&buff, token_t, token) {
-        printf("%s:%d:%d  %.*s   %d\n", token->loc.filename, token->loc.row, token->loc.col, token->length, token->start, token->length);
-    }
+    /* Allocate a second object that fills remaining space so p can't grow */
+    void *fill = arena_malloc(&a, 128, 8);
 
-    printf("Material C");
+    /* Try to grow p - should require moving to a new region */
+    void *q = arena_realloc(&a, p, 128, 8);
+    /* If the allocator's move path works, q should be a different pointer */
+    /* This also exercises the uninitialized `it` variable (line 129 in arena.c) */
+
+    arena_release(&a);
+
+    printf("Material C\n");
     return 0;
 }

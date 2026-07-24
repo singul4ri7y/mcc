@@ -5,11 +5,11 @@
 #include <stdint.h>
 #include "status.h"
 
-/* Default block size. */
-#ifndef ARENA_DEFAULT_BLOCK_SIZE
+/* Default region size. */
+#ifndef ARENA_DEFAULT_REGION_SIZE
 /* 64KB. */
-#define ARENA_DEFAULT_BLOCK_SIZE    (64 * 1024)
-#endif  // ARENA_DEFAULT_BLOCK_SIZE
+#define ARENA_DEFAULT_REGION_SIZE    (64 * 1024)
+#endif  // ARENA_DEFAULT_REGION_SIZE
 
 
 #define ARENA_ALIGNOF(type)            offsetof(struct { char c; type x; }, x)
@@ -19,28 +19,29 @@
     sizeof(type), ARENA_ALIGNOF(type))
 
 
+
 /* realloc-ing may move memory to a different location, making allocs from
-   arena dangling pointers. Hence, use a linked list of blocks. */
-typedef struct arena_block {
-    struct arena_block *next;
+   arena dangling pointers. Hence, use a linked list of regions. */
+typedef struct arena_region {
+    struct arena_region *next;
     size_t capacity;
     size_t used;
 
-    /* C99 style flexible array member. Helps us to keep both `arena_block_t`
+    /* C99 style flexible array member. Helps us to keep both `arena_region_t`
        allocation and the data itself in contiguous memory region. */
     uint8_t data[];
-} arena_block_t;
+} arena_region_t;
 
-/* Arena. */
 typedef struct arena {
-    arena_block_t *head;
-    arena_block_t *tail;
-    size_t block_size;
+    arena_region_t *head;
+    arena_region_t *tail;
+    size_t region_size;
 } arena_t;
 
 
-/* Create an arena. */
-status_t arena_create(arena_t *restrict arena, size_t block_size);
+
+/* Create the arena. */
+status_t arena_create(arena_t *restrict arena, size_t region_size);
 
 /* Reallocate memory in the arena. */
 /* The way pointers work in
@@ -49,19 +50,19 @@ status_t arena_create(arena_t *restrict arena, size_t block_size);
  *      1    2  3  4  5
  * 1    : original pointer
  * 1 - 5: total offset after alignment
- * 2 - 3: space to store the block pointer where memory was allocated
- * 3 - 4: space to store the memory offset in the block
- * 4 - 5: space to store the size of the allocation
+ * 2 - 3: space to store the region pointer where memory was allocated
+ * 3 - 4: space to store the memory offset in the region
+ * 4 - 5: space to store the size of the allocation and alignment
  * 5    : aligned memory address
  */
 void *arena_realloc(
     arena_t *restrict arena,
     void *buff,
-    size_t size, size_t align
+    size_t size, int align
 );
 
 /* Allocate memory with address aligned to given size in the arena. */
-void *arena_malloc(arena_t *restrict arena, size_t size, size_t align);
+void *arena_malloc(arena_t *restrict arena, size_t size, int align);
 
 /* Allocate zeroed out aligned memory in arena. */
 void *arena_calloc(
@@ -69,7 +70,7 @@ void *arena_calloc(
     size_t count, size_t size, size_t align
 );
 
-/* Reset memory blocks in arena. */
+/* Reset memory regions in arena. */
 void arena_reset(arena_t *restrict arena);
 
 /* Allocate an arena buffer and copy n character of the given string. */

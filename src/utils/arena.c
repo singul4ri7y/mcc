@@ -3,31 +3,35 @@
 #include "utils/arena.h"
 
 
-/* Every address in arena comes with a metadata attached -> The block address
-   it was allocated in, block offset and the size of the allocation. */
-#define _ARENA_METADATA    (sizeof(arena_block_t *) + sizeof(size_t) +     \
-    sizeof(size_t))
+#define ALIGNMENT_MASK    0xFFULL
+#define SIZE_SHIFT        0x08ULL
+#define SIZE_MASK         0xFFFFFFFFFFFFFFULL
+/* Every address in arena comes with a metadata attached: the address of the
+   region where the memory was allocated, region offset and the size of the
+   allocation (7 bytes) and alignment (1 bytes). */
+#define ARENA_METADATA    (sizeof(void *) + sizeof(size_t) + sizeof(uint64_t))
 
 
-static arena_block_t *create_new_block(size_t capacity) {
-    arena_block_t *block = (arena_block_t *) malloc(sizeof(*block) + capacity);
-    if(block == NULL) goto out;
+/* malloc() based region creation. */
+static arena_region_t *create_new_region(size_t capacity) {
+    arena_region_t *r = (arena_region_t *) malloc(sizeof(*r) + capacity);
+    if(r == NULL) goto out;
 
-    block->next = NULL;
-    block->used = 0;
-    block->capacity = capacity;
+    r->next = NULL;
+    r->used = 0;
+    r->capacity = capacity;
 
 out:
-    return block;
+    return r;
 }
 
 
-/* Create an arena. */
-status_t arena_create(arena_t *restrict arena, size_t block_size) {
+/* Create the arena. */
+status_t arena_create(arena_t *restrict arena, size_t region_size) {
     status_t res = STATUS_OK;
     arena->head = NULL;
     arena->tail = NULL;
-    arena->block_size = block_size ? block_size : ARENA_DEFAULT_BLOCK_SIZE;
+    arena->region_size = region_size ? region_size : ARENA_DEFAULT_REGION_SIZE;
 
     return res;
 }
@@ -36,7 +40,7 @@ status_t arena_create(arena_t *restrict arena, size_t block_size) {
 void *arena_realloc(
     arena_t *restrict arena,
     void *buff,
-    size_t size, size_t align
+    size_t size, int align
 ) {
     void *res = NULL;
 
@@ -48,43 +52,58 @@ void *arena_realloc(
 
     /* Minimum alignment should always be followed of respective
        architecture. Also, alignment should be always a power of 2. */
-    if(align < sizeof(void *) || (align & (align - 1)) != 0)
+    if(align < (int) sizeof(void *) || align > 128 || (align & (align - 1)) != 0)
         align = sizeof(void *);
 
-    void *ptr = NULL;  /* Stores original pointer. */
-    size_t offset = 0;  /* Block offset where the allocation starts. */
-    arena_block_t *block = arena->head;
-    /* Allocating new blocks. */
+    void *ptr = NULL;  /* Stores original result pointer. */
+    size_t offset = 0;  /* Region offset where the result allocation starts. */
+    arena_region_t *region = (arena_region_t *) arena->head;
+    size_t total_size = size + align + ARENA_METADATA;
+    /* Previous size if realloc(). */
+    size_t orig_size = 0;
+    uint64_t size_and_align = 0;
+    /* New allocation, basically arena_malloc(). */
     if(buff == NULL) {
-        while(block != NULL) {
-            /* If the allocation is feasible in current block. */
-            if(block->used + size + align + _ARENA_METADATA <= block->capacity) {
-                offset = block->used;
-                ptr = block->data + offset;
-                block->used = offset + size + align + _ARENA_METADATA;
+        /* See if we can allocate in current regions. */
+        while(region != NULL) {
+            /* If the allocation is feasible in current region. */
+            size_t total_offset = region->used + total_size;
+            if(total_offset <= region->capacity) {
+                offset = region->used;
+                ptr = region->data + offset;
+                region->used = total_offset;
                 goto calc_addr;
             }
 
-            block = block->next;
+            region = region->next;
         }
     }
-    /* Extending/shrinking blocks, realloc. */
+    /* Extending/shrinking memory, basically realloc(). */
     else {
-        /* Block where the address was allocated, block offset and
-           allocated size. */
-        block = ((arena_block_t **) buff)[-3];
+        /* Region where the address was allocated, region offset in region
+           data where the memory was allocated, size and alignment. */
+        region = ((arena_region_t **) buff)[-3];
         offset = ((size_t *) buff)[-2];
-        size_t orig_size = ((size_t *) buff)[-1];  /* size + align */
-        size_t block_offset = block->used - orig_size - _ARENA_METADATA;
+        size_and_align = ((uint64_t *) buff)[-1];
+        int orig_align = (int) (size_and_align & ALIGNMENT_MASK);
+        orig_size = (size_t) ((size_and_align >> SIZE_SHIFT) &
+            SIZE_MASK);
+        /* Used to check whether we share the same offset in the region. */
+        size_t region_offset = region->used - orig_size - orig_align -
+            ARENA_METADATA;
 
-        /* If we are shrinking the size. */
-        if(size + align <= orig_size) {
-            /* There are no other blocks which Pointer does not change if we shrink. */
+        /* Memory alignemnt should be same as orignal allocation. */
+        if(align != orig_align) goto end;
+        if(size == orig_size) { res = buff; goto end; }
+
+        /* If we are shrinking the size (or provided the same size). */
+        if(size < orig_size) {
+            /* Memory location does not change. */
             res = buff;
 
             /* No need to udpate used field if there were other allocations. */
-            if(offset == block_offset)
-                block->used -= orig_size - (size + align);
+            if(offset == region_offset)
+                region->used -= orig_size - size;
 
             /* Offset stays the same. */
             goto inject_metadata;
@@ -93,57 +112,56 @@ void *arena_realloc(
         /* When size is extended. */
         /* If no further allocation happened and current buffer can be extended. */
         if(
-            (offset == block_offset) &&
-            (block_offset + size + align + _ARENA_METADATA <= block->capacity)
+            (offset == region_offset) &&
+            (region_offset + total_size <= region->capacity)
         ) {
-            /* Metadata stays the same except change in size. */
-            block->used = block_offset + size + align + _ARENA_METADATA;
+            /* Memory location stays the same. */
             res = buff;
+            /* Metadata stays the same except change in size. */
+            region->used = region_offset + total_size;
             goto inject_metadata;
         }
 
-        /* We need to move to a new block. */
-        arena_block_t *it;
-        while(it != NULL) {
-            /* Exclude current block. */
-            if(it == block) continue;
-            if(it->used + size + align + _ARENA_METADATA <= it->capacity) {
-                /* We've found a block. Update current block if need be. */
-                if(offset == block_offset)
-                    block->used -= orig_size + _ARENA_METADATA;
+        /* We need to move to a new region. */
+        for(arena_region_t *it = arena->head; it != NULL; it = it->next) {
+            /* Exclude current region. */
+            if(it == region) continue;
+            if(it->used + total_size <= it->capacity) {
+                /* We've found a region we can allocate in. If there were no
+                   further allocation in the current region, update. */
+                if(offset == region_offset)
+                    region->used -= orig_size + orig_align + ARENA_METADATA;
 
-                block = it;
-                offset = block->used;
-                ptr = block->data + offset;
-                block->used = offset + size + align + _ARENA_METADATA;
+                region = it;
+                offset = region->used;
+                ptr = region->data + offset;
+                region->used = offset + total_size;
                 goto calc_addr;
             }
-
-            it = it->next;
         }
     }
 
-    /* We couldn't find a block to (re)allocate. */
-    size_t capacity = arena->block_size;
-    if(size + align > capacity)
-        capacity = size + align;
+    /* We couldn't find a region to (re)allocate. */
+    size_t capacity = arena->region_size;
+    if(total_size > capacity)
+        capacity = total_size;
 
-    block = create_new_block(capacity);
-    if(block == NULL)
+    region = create_new_region(capacity);
+    if(region == NULL)
         goto end;
 
     /* Linked list init. */
     if(arena->head == NULL) {
-        arena->head = block;
-        arena->tail = block;
+        arena->head = region;
+        arena->tail = region;
     } else {
-        arena->tail->next = block;
-        arena->tail = block;
+        arena->tail->next = region;
+        arena->tail = region;
     }
 
-    /* (re)allocate at the start of the block. */
-    block->used = offset + size + align + _ARENA_METADATA;
-    ptr = block->data;
+    /* (re)allocate at the start of the region. */
+    region->used = offset + total_size;
+    ptr = region->data;
 
 calc_addr:
     /* Align the address while keeping enough space to store metadata. */
@@ -159,22 +177,24 @@ calc_addr:
        bitwise and-ing ~(align - 1) will chop off all the LSBs before the power
        of 2 bit, leaving only the power of 2 bit (if there is any) and the
        MSBs. */
-    res = (void *) (((uintptr_t) ptr + _ARENA_METADATA + align - 1) & ~(align - 1));
+    res = (void *) (((uintptr_t) ptr + ARENA_METADATA + align - 1) & ~(align - 1));
 
 inject_metadata:
-    ((arena_block_t **) res)[-3] = block;  /* Allocated block */
-    ((size_t *) res)[-2] = offset;  /* Offset in the block */
-    ((size_t *) res)[-1] = size + align;
+    ((arena_region_t **) res)[-3] = region;  /* allocated region */
+    ((size_t *) res)[-2] = offset;  /* offset in the region */
+    size_and_align = (uint64_t) size << SIZE_SHIFT;
+    size_and_align |= (uint64_t) align & ALIGNMENT_MASK;
+    ((uint64_t *) res)[-1] = size_and_align;
 
     if(buff != NULL && res != buff)
-        memcpy(res, buff, size);
+        memmove(res, buff, size < orig_size ? size : orig_size);
 
 end:
     return res;
 }
 
 /* Reallocate memory with address aligned to given size in the arena. */
-void *arena_malloc(arena_t *restrict arena, size_t size, size_t align) {
+void *arena_malloc(arena_t *restrict arena, size_t size, int align) {
     void *res = NULL;
     if(size == 0)
         goto out;
@@ -207,12 +227,12 @@ out:
     return res;
 }
 
-/* Reset memory blocks in arena. */
+/* Reset memory regions in arena. */
 void arena_reset(arena_t *restrict arena) {
-    arena_block_t *block = arena->tail;
-    while(block != NULL) {
-        block->used = 0;
-        block = block->next;
+    arena_region_t *region = arena->head;
+    while(region != NULL) {
+        region->used = 0;
+        region = region->next;
     }
 }
 
@@ -239,12 +259,12 @@ char *arena_strdup(arena_t *restrict arena, const char *s) {
 
 /* Release/destroy/free an arena. */
 void arena_release(arena_t *restrict arena) {
-    arena_block_t *block = arena->tail;
-    while(block != NULL) {
-        arena_block_t *next = block->next;
-        free(block);
-        block = next;
+    arena_region_t *region = arena->head;
+    while(region != NULL) {
+        arena_region_t *next = region->next;
+        free(region);
+        region = next;
     }
 
-    arena->block_size = 0;
+    arena->region_size = 0;
 }

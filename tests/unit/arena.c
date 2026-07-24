@@ -8,7 +8,7 @@
 #include "status.h"
 
 /* Every allocation stores 24 bytes of metadata before the returned pointer:
- *   sizeof(arena_block_t*) + sizeof(size_t) + sizeof(size_t) = 24
+ *   sizeof(arena_region_t*) + sizeof(size_t) + sizeof(size_t) = 24
  * The internal "used" counter is incremented by: size + align + 24 per allocation.
  */
 #define META 24
@@ -20,40 +20,40 @@
 static void test_create_an_arena(void **state) {
     struct arena a;
     int status = arena_create(&a, 64*1024);
-    assert_int_equal(MCC_OK, status);
+    assert_int_equal(STATUS_OK, status);
     assert_null(a.tail);
     assert_null(a.head);
-    assert_int_equal(a.block_size, 64*1024);
+    assert_int_equal(a.region_size, 64*1024);
     arena_release(&a);
 }
 
 static void test_create_an_arena_size_0(void **state) {
     struct arena a;
     int status = arena_create(&a, 0);
-    assert_int_equal(MCC_OK, status);
+    assert_int_equal(STATUS_OK, status);
     assert_null(a.tail);
     assert_null(a.head);
-    assert_int_equal(a.block_size, ARENA_DEFAULT_BLOCK_SIZE);
+    assert_int_equal(a.region_size, ARENA_DEFAULT_REGION_SIZE);
     arena_release(&a);
 }
 
-static void test_create_an_arena_large_block(void **state) {
+static void test_create_an_arena_large_region(void **state) {
     struct arena a;
     int status = arena_create(&a, 1024 * 1024);
-    assert_int_equal(MCC_OK, status);
+    assert_int_equal(STATUS_OK, status);
     assert_null(a.tail);
     assert_null(a.head);
-    assert_int_equal(a.block_size, 1024 * 1024);
+    assert_int_equal(a.region_size, 1024 * 1024);
     arena_release(&a);
 }
 
-static void test_create_an_arena_tiny_block(void **state) {
+static void test_create_an_arena_tiny_region(void **state) {
     struct arena a;
     int status = arena_create(&a, 1);
-    assert_int_equal(MCC_OK, status);
+    assert_int_equal(STATUS_OK, status);
     assert_null(a.tail);
     assert_null(a.head);
-    assert_int_equal(a.block_size, 1);
+    assert_int_equal(a.region_size, 1);
     arena_release(&a);
 }
 
@@ -68,7 +68,7 @@ static void test_arena_malloc(void **state) {
     arena_malloc(&a, 16*1024, 8);
 
     assert_non_null(a.tail);
-    assert_int_equal(a.block_size, 64*1024);
+    assert_int_equal(a.region_size, 64*1024);
     assert_int_equal(a.tail->capacity, 64*1024);
     assert_null(a.tail->next);
     /* used = size + align + META = 16384 + 8 + 24 = 16416 */
@@ -77,7 +77,7 @@ static void test_arena_malloc(void **state) {
     arena_release(&a);
 }
 
-static void test_arena_malloc_fill_block(void **state) {
+static void test_arena_malloc_fill_region(void **state) {
     struct arena a;
     arena_create(&a, 1024);
 
@@ -104,7 +104,7 @@ static void test_arena_malloc_size_0(void **state) {
     arena_release(&a);
 }
 
-static void test_arena_malloc_size_0_with_existing_block(void **state) {
+static void test_arena_malloc_size_0_with_existing_region(void **state) {
     struct arena a;
     arena_create(&a, 1024);
 
@@ -219,25 +219,25 @@ static void test_arena_malloc_multiple_small(void **state) {
     arena_release(&a);
 }
 
-static void test_arena_malloc_two_blocks(void **state) {
+static void test_arena_malloc_two_regions(void **state) {
     struct arena a;
     arena_create(&a, 512);
 
     void *p1 = arena_malloc(&a, 400, 8);
     assert_non_null(p1);
 
-    /* Second alloc does not fit in first block */
+    /* Second alloc does not fit in first region */
     void *p2 = arena_malloc(&a, 200, 8);
     assert_non_null(p2);
 
-    /* Blocks appended: head -> b1 -> b2 -> NULL, tail = b2 */
+    /* regions appended: head -> b1 -> b2 -> NULL, tail = b2 */
     assert_non_null(a.tail);
     assert_non_null(a.head);
     assert_non_null(a.head->next);
     assert_ptr_equal(a.tail, a.head->next);
     assert_null(a.tail->next);
 
-    /* Verify p1 is in the head block, p2 is in the tail block */
+    /* Verify p1 is in the head region, p2 is in the tail region */
     assert_true((char*)p1 >= (char*)a.head->data);
     assert_true((char*)p1 < (char*)a.head->data + a.head->capacity);
     assert_true((char*)p2 >= (char*)a.tail->data);
@@ -246,7 +246,7 @@ static void test_arena_malloc_two_blocks(void **state) {
     arena_release(&a);
 }
 
-static void test_arena_malloc_three_blocks(void **state) {
+static void test_arena_malloc_three_regions(void **state) {
     struct arena a;
     arena_create(&a, 256);
 
@@ -268,7 +268,7 @@ static void test_arena_malloc_three_blocks(void **state) {
     assert_null(a.head->next->next->next);
     assert_ptr_equal(a.tail, a.head->next->next);
 
-    /* Verify each pointer is within its expected block's data range */
+    /* Verify each pointer is within its expected region's data range */
     assert_true((char*)p1 >= (char*)a.head->data &&
                 (char*)p1 < (char*)a.head->data + a.head->capacity);
     assert_true((char*)p2 >= (char*)a.head->next->data &&
@@ -472,7 +472,7 @@ static void test_grow_requires_move(void **state) {
     void *fill = arena_malloc(&a, 128, 8);
     assert_non_null(fill);
 
-    /* Try to grow p - should require moving to a new block */
+    /* Try to grow p - should require moving to a new region */
     void *q = arena_realloc(&a, p, 128, 8);
     /* If the allocator's move path works, q should be a different pointer */
     /* This also exercises the uninitialized `it` variable (line 129 in arena.c) */
@@ -490,7 +490,7 @@ static void test_grow_requires_move_preserves_data(void **state) {
     const char *msg = "data must survive relocation";
     memcpy(p, msg, strlen(msg) + 1);
 
-    /* Fill the rest of the block */
+    /* Fill the rest of the region */
     void *fill = arena_malloc(&a, 128, 8);
     assert_non_null(fill);
 
@@ -620,8 +620,8 @@ static void test_arena_calloc_oversized_zeros(void **state) {
     struct arena a;
     arena_create(&a, 1024);
 
-    /* 400 bytes fits in default 64KB block when using arena_create(&a, 0).
-       But with block_size=1024, 400*4=1600 > 1024, so oversized path.
+    /* 400 bytes fits in default 64KB region when using arena_create(&a, 0).
+       But with region_size=1024, 400*4=1600 > 1024, so oversized path.
        MUST fit within 1024+metadata for correct implementation.
        Bug: capacity = max(1024, 1600+8) = 1608, but actual need = 1600+8+24 = 1632 > 1608 */
     int *arr = (int *)arena_calloc(&a, 200, sizeof(int), 8);
@@ -636,7 +636,7 @@ static void test_arena_calloc_oversized_zeros(void **state) {
 /* Arena head/tail invariants */
 /*************************************************************************/
 
-static void test_first_block_sets_head_tail(void **state) {
+static void test_first_region_sets_head_tail(void **state) {
     struct arena a;
     arena_create(&a, 1024);
 
@@ -651,18 +651,18 @@ static void test_first_block_sets_head_tail(void **state) {
     arena_release(&a);
 }
 
-static void test_second_block_updates_tail(void **state) {
+static void test_second_region_updates_tail(void **state) {
     struct arena a;
     arena_create(&a, 256);
 
     arena_malloc(&a, 200, 8);
-    arena_block_t *first_head = a.head;
-    arena_block_t *first_tail = a.tail;
+    arena_region_t *first_head = a.head;
+    arena_region_t *first_tail = a.tail;
 
-    /* Second allocation creates new block */
+    /* Second allocation creates new region */
     arena_malloc(&a, 200, 8);
 
-    /* Blocks appended: head -> b1 -> b2 -> NULL, tail = b2 */
+    /* regions appended: head -> b1 -> b2 -> NULL, tail = b2 */
     assert_ptr_equal(a.head, first_head);
     assert_ptr_not_equal(a.tail, first_tail);
     assert_non_null(a.tail);
@@ -673,12 +673,12 @@ static void test_second_block_updates_tail(void **state) {
     arena_release(&a);
 }
 
-static void test_blocks_appended_in_order(void **state) {
+static void test_regions_appended_in_order(void **state) {
     struct arena a;
     arena_create(&a, 256);
 
-    /* Each alloc of size=200, align=8 needs 200+8+24=232 within 256-byte block.
-       After 1 alloc per block, remaining=24 < 232, so each creates a new block. */
+    /* Each alloc of size=200, align=8 needs 200+8+24=232 within 256-byte region.
+       After 1 alloc per region, remaining=24 < 232, so each creates a new region. */
     void *p1 = arena_malloc(&a, 200, 8);
     void *p2 = arena_malloc(&a, 200, 8);
     void *p3 = arena_malloc(&a, 200, 8);
@@ -688,9 +688,9 @@ static void test_blocks_appended_in_order(void **state) {
     assert_non_null(p3);
     assert_non_null(p4);
 
-    /* Walk from head to verify 4 blocks */
+    /* Walk from head to verify 4 regions */
     int count = 0;
-    arena_block_t *walk = a.head;
+    arena_region_t *walk = a.head;
     while(walk != NULL) {
         count++;
         walk = walk->next;
@@ -701,13 +701,13 @@ static void test_blocks_appended_in_order(void **state) {
     assert_ptr_equal(a.tail, a.head->next->next->next);
     assert_null(a.tail->next);
 
-    /* Verify each pointer is in its expected block */
-    void *blocks[4] = {a.head->data, a.head->next->data,
+    /* Verify each pointer is in its expected region */
+    void *regions[4] = {a.head->data, a.head->next->data,
                        a.head->next->next->data, a.tail->data};
     void *ptrs[4] = {p1, p2, p3, p4};
     for(int i = 0; i < 4; i++) {
-        assert_true((char*)ptrs[i] >= (char*)blocks[i]);
-        assert_true((char*)ptrs[i] < (char*)blocks[i] + 256);
+        assert_true((char*)ptrs[i] >= (char*)regions[i]);
+        assert_true((char*)ptrs[i] < (char*)regions[i] + 256);
     }
 
     arena_release(&a);
@@ -746,10 +746,10 @@ static void test_arena_reset_empty(void **state) {
     arena_release(&a);
 }
 
-/* Multi-block reset exposes the tail-only reset bug:
+/* Multi-region reset exposes the tail-only reset bug:
    arena_reset starts at tail and iterates ->next, which means only tail
    gets reset (since tail->next == NULL). */
-static void test_arena_reset_multiple_blocks(void **state) {
+static void test_arena_reset_multiple_regions(void **state) {
     struct arena a;
     arena_create(&a, 256);
 
@@ -757,16 +757,16 @@ static void test_arena_reset_multiple_blocks(void **state) {
     arena_malloc(&a, 200, 8);
     arena_malloc(&a, 200, 8);
 
-    /* Walk from head: all three blocks have used > 0 */
+    /* Walk from head: all three regions have used > 0 */
     int pre_count = 0;
-    arena_block_t *w = a.head;
+    arena_region_t *w = a.head;
     while(w != NULL) { assert_true(w->used > 0); pre_count++; w = w->next; }
     assert_int_equal(pre_count, 3);
 
     arena_reset(&a);
 
     /* BUG: arena_reset starts at tail and iterates ->next (which is NULL),
-       so only tail block's used is set to 0. */
+       so only tail region's used is set to 0. */
     int post_count = 0;
     int reset_count = 0;
     w = a.head;
@@ -776,7 +776,7 @@ static void test_arena_reset_multiple_blocks(void **state) {
         w = w->next;
     }
     assert_int_equal(post_count, 3);
-    /* With the bug, only 1 block (tail) should have used==0 */
+    /* With the bug, only 1 region (tail) should have used==0 */
 
     arena_release(&a);
 }
@@ -796,17 +796,17 @@ static void test_arena_reset_twice(void **state) {
     arena_release(&a);
 }
 
-/* After reset, existing blocks should be reused (no new malloc for blocks) */
-static void test_arena_reset_reuses_blocks(void **state) {
+/* After reset, existing regions should be reused (no new malloc for regions) */
+static void test_arena_reset_reuses_regions(void **state) {
     struct arena a;
     arena_create(&a, 1024);
 
     arena_malloc(&a, 256, 8);
-    arena_block_t *orig_tail = a.tail;
+    arena_region_t *orig_tail = a.tail;
 
     arena_reset(&a);
 
-    /* Allocate same size - should reuse same block */
+    /* Allocate same size - should reuse same region */
     void *p = arena_malloc(&a, 256, 8);
     assert_non_null(p);
     assert_ptr_equal(a.tail, orig_tail);
@@ -814,8 +814,8 @@ static void test_arena_reset_reuses_blocks(void **state) {
     arena_release(&a);
 }
 
-/* Reset preserves the block list structure */
-static void test_arena_reset_preserves_block_list(void **state) {
+/* Reset preserves the region list structure */
+static void test_arena_reset_preserves_region_list(void **state) {
     struct arena a;
     arena_create(&a, 256);
 
@@ -823,7 +823,7 @@ static void test_arena_reset_preserves_block_list(void **state) {
     arena_malloc(&a, 200, 8);
 
     int pre_count = 0;
-    arena_block_t *w = a.head;
+    arena_region_t *w = a.head;
     while(w != NULL) { pre_count++; w = w->next; }
     assert_int_equal(pre_count, 2);
 
@@ -951,7 +951,7 @@ static void test_arena_release_empty(void **state) {
     arena_release(&a);
 }
 
-static void test_arena_release_multiple_blocks(void **state) {
+static void test_arena_release_multiple_regions(void **state) {
     struct arena a;
     arena_create(&a, 256);
 
@@ -959,8 +959,8 @@ static void test_arena_release_multiple_blocks(void **state) {
     arena_malloc(&a, 200, 8);
     arena_malloc(&a, 200, 8);
 
-    /* BUG: arena_release only frees tail block (iterates tail->next which is NULL).
-       Under ASAN, leaked head blocks should be detected. */
+    /* BUG: arena_release only frees tail region (iterates tail->next which is NULL).
+       Under ASAN, leaked head regions should be detected. */
     arena_release(&a);
 }
 
@@ -1007,7 +1007,7 @@ static void test_realloc_move_path_asan(void **state) {
     assert_non_null(fill);
     memset(fill, 0xEF, 200);
 
-    /* Third alloc creates a second block (p is in first block, not tail) */
+    /* Third alloc creates a second region (p is in first region, not tail) */
     void *p3 = arena_malloc(&a, 100, 8);
     assert_non_null(p3);
 
@@ -1041,7 +1041,7 @@ static void test_realloc_after_reset(void **state) {
     strcpy((char *)q, "world after reset");
 
     /* Realloc existing pointer after reset - the pointer's metadata
-       still references the old block. This is technically a use-after-reset.
+       still references the old region. This is technically a use-after-reset.
        This test validates that realloc doesn't crash on stale metadata. */
     arena_realloc(&a, p, 32, 8);
 
@@ -1091,9 +1091,9 @@ static void test_allocate_reset_cycle(void **state) {
     }
 
     /* After many cycles, should not have grown unboundedly.
-       One block should be sufficient. */
+       One region should be sufficient. */
     int count = 0;
-    arena_block_t *walk = a.head;
+    arena_region_t *walk = a.head;
     while(walk != NULL) { count++; walk = walk->next; }
     assert_true(count <= 2);
 
@@ -1201,15 +1201,15 @@ int main(void)
         /* Creation */
         cmocka_unit_test(test_create_an_arena),
         cmocka_unit_test(test_create_an_arena_size_0),
-        cmocka_unit_test(test_create_an_arena_large_block),
-        cmocka_unit_test(test_create_an_arena_tiny_block),
+        cmocka_unit_test(test_create_an_arena_large_region),
+        cmocka_unit_test(test_create_an_arena_tiny_region),
 
         /* Malloc */
         cmocka_unit_test(test_arena_malloc),
-        cmocka_unit_test(test_arena_malloc_fill_block),
+        cmocka_unit_test(test_arena_malloc_fill_region),
         cmocka_unit_test(test_arena_malloc_empty_arena),
         cmocka_unit_test(test_arena_malloc_size_0),
-        cmocka_unit_test(test_arena_malloc_size_0_with_existing_block),
+        cmocka_unit_test(test_arena_malloc_size_0_with_existing_region),
         cmocka_unit_test(test_arena_malloc_align_not_power_of_2),
         cmocka_unit_test(test_arena_malloc_align_16),
         cmocka_unit_test(test_arena_malloc_align_32),
@@ -1217,8 +1217,8 @@ int main(void)
         cmocka_unit_test(test_arena_malloc_align_below_min),
         cmocka_unit_test(test_arena_malloc_store_data),
         cmocka_unit_test(test_arena_malloc_multiple_small),
-        cmocka_unit_test(test_arena_malloc_two_blocks),
-        cmocka_unit_test(test_arena_malloc_three_blocks),
+        cmocka_unit_test(test_arena_malloc_two_regions),
+        cmocka_unit_test(test_arena_malloc_three_regions),
         cmocka_unit_test(test_arena_malloc_no_overlap),
 
         /* Realloc - basic */
@@ -1254,17 +1254,17 @@ int main(void)
         cmocka_unit_test(test_arena_calloc_oversized_zeros),
 
         /* Head/Tail */
-        cmocka_unit_test(test_first_block_sets_head_tail),
-        cmocka_unit_test(test_second_block_updates_tail),
-        cmocka_unit_test(test_blocks_appended_in_order),
+        cmocka_unit_test(test_first_region_sets_head_tail),
+        cmocka_unit_test(test_second_region_updates_tail),
+        cmocka_unit_test(test_regions_appended_in_order),
 
         /* Reset */
         cmocka_unit_test(test_arena_reset),
         cmocka_unit_test(test_arena_reset_empty),
-        cmocka_unit_test(test_arena_reset_multiple_blocks),
+        cmocka_unit_test(test_arena_reset_multiple_regions),
         cmocka_unit_test(test_arena_reset_twice),
-        cmocka_unit_test(test_arena_reset_reuses_blocks),
-        cmocka_unit_test(test_arena_reset_preserves_block_list),
+        cmocka_unit_test(test_arena_reset_reuses_regions),
+        cmocka_unit_test(test_arena_reset_preserves_region_list),
 
         /* Strdup */
         cmocka_unit_test(test_arena_strndup),
@@ -1278,7 +1278,7 @@ int main(void)
 
         /* Release */
         cmocka_unit_test(test_arena_release_empty),
-        cmocka_unit_test(test_arena_release_multiple_blocks),
+        cmocka_unit_test(test_arena_release_multiple_regions),
 
         /* Offensive */
         cmocka_unit_test(test_massive_growth_realloc),

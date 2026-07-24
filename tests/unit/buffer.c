@@ -27,7 +27,7 @@ typedef struct {
 static void test_create_int(void **state) {
     buffer_t buff;
     int ret = buffer_create(&buff, sizeof(int));
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 0);
     assert_int_equal(buff.capacity, BUFFER_INIT_CAPACITY);
     assert_int_equal(buff.n, (int)sizeof(int));
@@ -38,7 +38,7 @@ static void test_create_int(void **state) {
 static void test_create_char(void **state) {
     buffer_t buff;
     int ret = buffer_create(&buff, sizeof(char));
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 0);
     assert_int_equal(buff.capacity, BUFFER_INIT_CAPACITY);
     assert_int_equal(buff.n, (int)sizeof(char));
@@ -49,7 +49,7 @@ static void test_create_char(void **state) {
 static void test_create_struct(void **state) {
     buffer_t buff;
     int ret = buffer_create(&buff, sizeof(test_struct_t));
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 0);
     assert_int_equal(buff.capacity, BUFFER_INIT_CAPACITY);
     assert_int_equal(buff.n, (int)sizeof(test_struct_t));
@@ -61,7 +61,7 @@ static void test_create_struct(void **state) {
 static void test_create_macro(void **state) {
     buffer_t buff;
     int ret = BUFFER_CREATE(&buff, int);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.n, (int)sizeof(int));
     buffer_release(&buff);
 }
@@ -77,7 +77,7 @@ static void test_add_single_int(void **state) {
 
     int val = 42;
     int ret = buffer_add(&buff, &val);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 1);
     assert_int_equal(*(int *)buff.data, 42);
 
@@ -90,7 +90,7 @@ static void test_add_multiple_ints(void **state) {
 
     for (int i = 0; i < 10; i++) {
         int ret = buffer_add(&buff, &i);
-        assert_int_equal(ret, MCC_OK);
+        assert_int_equal(ret, STATUS_OK);
     }
     assert_int_equal(buff.count, 10);
 
@@ -109,7 +109,7 @@ static void test_add_triggers_growth(void **state) {
     for (int i = 0; i < 65; i++) {
         char c = (char)('A' + (i % 26));
         int ret = buffer_add(&buff, &c);
-        assert_int_equal(ret, MCC_OK);
+        assert_int_equal(ret, STATUS_OK);
     }
     assert_int_equal(buff.count, 65);
     /* After first growth: 64 * 2 = 128 */
@@ -130,7 +130,7 @@ static void test_add_many_elements(void **state) {
     int count = 10000;
     for (int i = 0; i < count; i++) {
         int ret = buffer_add(&buff, &i);
-        assert_int_equal(ret, MCC_OK);
+        assert_int_equal(ret, STATUS_OK);
     }
     assert_int_equal(buff.count, (size_t)count);
 
@@ -150,7 +150,7 @@ static void test_add_characters(void **state) {
 
     for (size_t i = 0; i < len; i++) {
         int ret = buffer_add(&buff, (void *)&msg[i]);
-        assert_int_equal(ret, MCC_OK);
+        assert_int_equal(ret, STATUS_OK);
     }
     assert_int_equal(buff.count, len);
 
@@ -174,7 +174,7 @@ static void test_add_struct_elements(void **state) {
 
     for (size_t i = 0; i < n; i++) {
         int ret = buffer_add(&buff, &elems[i]);
-        assert_int_equal(ret, MCC_OK);
+        assert_int_equal(ret, STATUS_OK);
     }
     assert_int_equal(buff.count, n);
 
@@ -198,7 +198,7 @@ static void test_add_preserves_data_across_multiple_growths(void **state) {
     for (int i = 0; i < count; i++) {
         long long val = (long long)i * i;
         int ret = buffer_add(&buff, &val);
-        assert_int_equal(ret, MCC_OK);
+        assert_int_equal(ret, STATUS_OK);
     }
     assert_int_equal(buff.count, (size_t)count);
 
@@ -219,11 +219,11 @@ static void test_concat_string(void **state) {
     buffer_create(&buff, sizeof(char));
 
     int ret = buffer_concat(&buff, "Hello");
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 5);
 
     ret = buffer_concat(&buff, " World");
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 11);
 
     assert_memory_equal(buff.data, "Hello World", 11);
@@ -236,7 +236,7 @@ static void test_concat_empty_string(void **state) {
     buffer_create(&buff, sizeof(char));
 
     int ret = buffer_concat(&buff, "");
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 0);
 
     buffer_release(&buff);
@@ -252,7 +252,7 @@ static void test_concat_triggers_growth(void **state) {
     big[99] = '\0';
 
     int ret = buffer_concat(&buff, big);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 99);
     /* Capacity should have grown from 64 to 128. */
     assert_int_equal(buff.capacity, 128);
@@ -285,7 +285,7 @@ static void test_append_ints(void **state) {
 
     int data[] = {10, 20, 30, 40, 50};
     int ret = buffer_append(&buff, data, 5);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 5);
 
     for (int i = 0; i < 5; i++) {
@@ -301,7 +301,7 @@ static void test_append_zero_count(void **state) {
 
     int val = 99;
     int ret = buffer_append(&buff, &val, 0);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 0);
 
     buffer_release(&buff);
@@ -318,7 +318,7 @@ static void test_append_exact_capacity(void **state) {
     }
 
     int ret = buffer_append(&buff, data, 64);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 64);
     /* Should not have grown yet. */
     assert_int_equal(buff.capacity, BUFFER_INIT_CAPACITY);
@@ -340,7 +340,7 @@ static void test_append_exceeds_capacity(void **state) {
     }
 
     int ret = buffer_append(&buff, data, 100);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 100);
     /* Must have grown: 64 -> 128 */
     assert_true(buff.capacity == 128);
@@ -377,7 +377,7 @@ static void test_append_large_batch(void **state) {
     }
 
     int ret = buffer_append(&buff, data, (size_t)count);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, (size_t)count);
 
     for (int i = 0; i < count; i++) {
@@ -683,7 +683,7 @@ static void test_add_after_shrink_empty(void **state) {
 
     int v = 42;
     int ret = buffer_add(&buff, &v);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 1);
     assert_int_equal(*(int *)buff.data, 42);
     /* Capacity should have grown from 0 to BUFFER_INIT_CAPACITY. */
@@ -729,7 +729,7 @@ static void test_concat_non_char_buffer(void **state) {
     /* buffer_concat on an int buffer: strlen("abcdef") = 6, 6 / 4 = 1 element.
        The first 4 bytes "abcd" are copied. */
     int ret = buffer_concat(&buff, "abcdef");
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 1);
     assert_memory_equal(buff.data, "abcd", 4);
 
@@ -783,7 +783,7 @@ static void test_append_null_with_zero_count(void **state) {
     buffer_create(&buff, sizeof(int));
 
     int ret = buffer_append(&buff, NULL, 0);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 0);
 
     buffer_release(&buff);
@@ -797,12 +797,12 @@ static void test_append_exact_capacity_then_more(void **state) {
     memset(block, 'X', 64);
 
     int ret = buffer_append(&buff, block, 64);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 64);
     assert_int_equal(buff.capacity, 64);
 
     ret = buffer_append(&buff, "!", 1);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, 65);
     assert_int_equal(buff.capacity, 128);
 
@@ -819,7 +819,7 @@ static void test_append_across_multiple_growths(void **state) {
     for (int i = 0; i < count; i++) data[i] = i;
 
     int ret = buffer_append(&buff, data, (size_t)count);
-    assert_int_equal(ret, MCC_OK);
+    assert_int_equal(ret, STATUS_OK);
     assert_int_equal(buff.count, (size_t)count);
 
     for (int i = 0; i < count; i++)
@@ -1148,7 +1148,7 @@ static void test_append_after_retrieve(void **state) {
 
 static void test_lifecycle_create_add_shrink_retrieve_release(void **state) {
     buffer_t buff;
-    assert_int_equal(BUFFER_CREATE(&buff, double), MCC_OK);
+    assert_int_equal(BUFFER_CREATE(&buff, double), STATUS_OK);
 
     double vals[] = {1.0, 2.0, 3.0, 4.0, 5.0};
     for (size_t i = 0; i < 5; i++) buffer_add(&buff, &vals[i]);
