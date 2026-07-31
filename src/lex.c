@@ -187,7 +187,7 @@ static token_t identifier(lex_t *restrict lx) {
         advance(lx);
 
     /* Keyword lookup. */
-    const _lex_keyword_t *kw = _lex_keyword_lookup(lx->start,
+    const lex_keyword_t *kw = lex_keyword_lookup(lx->start,
         (size_t) (lx->current - lx->start));
     return make_token(lx, kw != NULL ? kw->type : TOKEN_IDENT);
 }

@@ -66,7 +66,7 @@ out:
     return res;
 }
 
-/* Concatenates a NULL terminated buffer. */
+/* Concatenates a NULL terminated buffer. NULL termination not added. */
 status_t buffer_concat(buffer_t *restrict buff, void *data) {
     status_t res = STATUS_OK;
     NOARG(buff, res);

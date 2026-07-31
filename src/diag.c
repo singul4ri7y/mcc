@@ -1,0 +1,228 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include "diag.h"
+#include "quote.h"
+
+#define UTF8_DIAMOND    "\xE2\x97\x88"
+#define UTF8_BULLET     "\xE2\x80\xA2"
+#define UTF8_HLINE      "\xE2\x94\x80"
+#define UTF8_LL         "\xE2\x94\x94"
+#define UTF8_LR         "\xE2\x94\x98"
+#define UTF8_UR         "\xE2\x94\x90"
+#define UTF8_LARROW     "\xE2\x9F\xB5"
+#define UTF8_EMDASH     "\xE2\x80\x94"
+
+
+static inline int num_digits(uint32_t n){
+    int res = 1;
+    if(n >= 1000000000u) res = 10;
+    if(n >= 100000000u)  res = 9;
+    if(n >= 10000000u)   res = 8;
+    if(n >= 1000000u)    res = 7;
+    if(n >= 100000u)     res = 6;
+    if(n >= 10000u)      res = 5;
+    if(n >= 1000u)       res = 4;
+    if(n >= 100u)        res = 3;
+    if(n >= 10u)         res = 2;
+
+    return res;
+}
+
+/* Renders a single line (1 based). Returns the length of the line. */
+static int line_render(const char *line) {
+    const char *newline = strchr(line, '\n');
+    int line_length = newline ? (int) (newline - line) : (int) strlen(line);
+    fprintf(stderr, "%.*s\n", line_length, line);
+
+    return line_length;
+}
+
+static void span_render(span_t *restrict span, src_t *restrict src) {
+    /* If there is no span. */
+    if(span == NULL) goto end;
+    int gutter = num_digits((uint32_t) span->end.row);
+
+    /* First line. */
+    fprintf(stderr, "    %*u | ", gutter, (uint32_t) span->start.row);
+    int len = line_render(src->name_and_content +
+        src->line_offsets[span->start.row - 1]);
+
+    /* First span hightlight. */
+    fprintf(stderr, "    %*s   %*s", gutter, "", span->start.col - 1, "");
+    fprintf(stderr, "%s", UTF8_LL);
+    int upto = 0;
+    /* Now we have three scenarios, 1) A single span 2) Single line different
+       span and 3) Multi-line different span. */
+    if(
+        span->start.row == span->end.row &&
+        span->start.col == span->end.col
+    ) {
+        if(span->start.length > 1) {
+            upto = span->start.length - 2;
+            while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
+        }
+        fprintf(stderr, "%s", UTF8_LR);
+        goto end;
+    }
+    else if(
+        span->start.row == span->end.row &&
+        span->start.col != span->end.col
+    ) {
+        upto = span->end.col - span->start.col + span->end.length - 2;
+        while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
+        fprintf(stderr, "%s", UTF8_LR);
+        goto end;
+    }
+
+    /* Multi-line different span. */
+    upto = len - span->start.col - 1;
+    while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
+    fprintf(stderr, "%s\n", UTF8_UR);
+
+    /* If more than two lines. */
+    if(span->end.row - span->start.row > 1) {
+        uint32_t middle_line_no = (span->end.row - span->start.row) / 2;
+        middle_line_no += span->start.row;
+        fprintf(stderr, "    %*u |     ...\n", gutter, middle_line_no);
+    }
+
+    /* Final line. */
+    fprintf(stderr, "    %*u | ", gutter, (uint32_t) span->end.row);
+    (void) line_render(src->name_and_content +
+        src->line_offsets[span->end.row - 1]);
+    fprintf(stderr, "    %*s   ", gutter, "");
+    upto = span->end.col - 1;
+    while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
+    fprintf(stderr, "%s", UTF8_LR);
+
+end:
+    return;
+}
+
+static const char *colors[] = {
+    [DIAG_HELP]  = COLOR_HELP,
+    [DIAG_NOTE]  = COLOR_NOTE,
+    [DIAG_WARN]  = COLOR_WARN,
+    [DIAG_ERR]   = COLOR_ERR,
+    [DIAG_FATAL] = COLOR_ERR
+};
+static const char *kind_msgs[] = {
+    [DIAG_HELP]  = "help",
+    [DIAG_NOTE]  = "note",
+    [DIAG_WARN]  = "warning",
+    [DIAG_ERR]   = "error",
+    [DIAG_FATAL] = "fatal error"
+};
+/* Renders a single diagnostic. */
+static void diag_render(
+    diag_kind_t kind,
+    span_t *restrict span,
+    const char *summary, const char *label,
+    src_t *restrict src,
+    bool followup
+) {
+    /* Use two more spaces for followups. */
+    if(followup) fprintf(stderr, "  ");
+    fprintf(stderr, "  ");
+    /* Use color. */
+    fprintf(stderr, "%s", colors[kind]);
+
+    if(followup) fprintf(stderr, "%s ", UTF8_BULLET);
+    else fprintf(stderr, "%s ", UTF8_DIAMOND);
+
+    /* Print kind message. */
+    fprintf(stderr, "%s", kind_msgs[kind]);
+    fprintf(stderr, COLOR_RESET);
+
+    /* Line information. */
+    if(span)
+        fprintf(stderr, " in %d:%d", (int) span->start.row, (int) span->start.col);
+    fprintf(stderr, ": %s\n", summary);
+
+    /* Render source lines dictated by span. */
+    span_render(span, src);
+
+    /* span_render() should not drop us to newline. Print the label and go
+       to new line. */
+    if(span && *label) fprintf(stderr, "  %s  %s\n", UTF8_LARROW, label);
+    fprintf(stderr, "\n");
+}
+
+
+/* Renders diagnostics. Returns true in case of errors. */
+bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
+    bool res = false;
+    if(report->count == 0) goto end;
+
+    int fatals, errors, warnings, notes;
+    fatals = errors = warnings = notes = 0;
+
+    /* Print file location. */
+    fprintf(stderr, COLOR_BOLD "%s:\n" COLOR_RESET, src->name_and_content);
+
+    BUFFER_FOREACH(report, diag_t, d) {
+        diag_t *cur = d;
+        bool followup = false;
+        while(cur != NULL) {
+            /* First byte is diagnostic kind. */
+            const char *data = (const char *) cur->data;
+            diag_kind_t kind = (diag_kind_t) data[0];
+            data++;
+
+            /* Update stats. */
+            switch(kind) {
+            case DIAG_NOTE:
+                notes++; break;
+
+            case DIAG_WARN:
+                warnings++; break;
+
+            case DIAG_ERR:
+                errors++; break;
+
+            case DIAG_FATAL:
+                fatals++; break;
+
+            default: break;
+            }
+
+            /* Summary message and label. */
+            const char *summary = data;
+            const char *label = summary + strlen(summary) + 1;
+
+            diag_render(kind, cur->span, summary, label, src, followup);
+
+            cur = cur->next;
+            followup = true;
+        }
+    }
+
+    fprintf(stderr, COLOR_BOLD "Generated ");
+    bool had_previous_stat = false;
+    if(errors > 0 || fatals > 0) {
+        int total_errors = errors + fatals;
+        fprintf(stderr, "%d error%s with %d fatal%s", total_errors,
+            total_errors > 1 ? "s" : "", fatals, fatals > 1 ? "s" : "");
+        had_previous_stat = true;
+    }
+    if(warnings > 0) {
+        if(had_previous_stat) fprintf(stderr, ", ");
+        had_previous_stat = true;
+        fprintf(stderr, "%d warning%s", warnings, warnings > 1 ? "s" : "");
+    }
+    if(notes > 0) {
+        if(had_previous_stat) fprintf(stderr, ", ");
+        fprintf(stderr, "%d note%s", notes, notes > 1 ? "s" : "");
+    }
+    fprintf(stderr, COLOR_RESET "\n");
+
+    res = errors > 0 || fatals > 0;
+    if(res) {  /* quote time! */
+        fprintf(stderr, "\n%s  " COLOR_BOLD "\"%s\"\n" COLOR_RESET, UTF8_EMDASH,
+            fetch_wisdom());
+    }
+
+end:
+    return res;
+}

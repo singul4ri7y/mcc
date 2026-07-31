@@ -130,7 +130,7 @@ typedef struct tag_spec {
     span_t span;
     tag_kind_t kind;
     unsigned int has_name : 1;
-    unsigned int complete : 1;
+    unsigned int complete : 1;  /* true means not 'struct Foo bar;' */
     token_t name;
     buffer_t items;
 } tag_spec_t;
@@ -459,7 +459,7 @@ struct expr {
         token_t ident;
         expr_t *inner;
         literal_t literal;
-    
+
         /* Prefix. */
         struct { type_name_t type; expr_t *expr; } cast;
         struct { type_name_t type; initializer_t init; } compound;
