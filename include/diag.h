@@ -28,12 +28,34 @@ typedef enum diag_kind {
 typedef struct src_loc { uint64_t row : 24, col : 24, length : 16; } src_loc_t;
 typedef struct span { src_loc_t start, end; } span_t;
 
+/* Diagnostics will be stored in a buffer. The data and followup diagnostics
+   will be arena allocated. The diagnostic buffer will not be arena allocated
+   because the buffer will be reused over and over after buffer_reset(). We
+   are not arena allocating the buffer for two reasons, 1. arena_realloc()
+   in is too expensive and wasteful, 2. Storing diagnostic pointers in the
+   buffer where the diagnostic is area allocated is bad data-oriented design. */
 typedef struct diag {
     /* Single byte diag_kind_t + summary + '\0' + label + '\0'. */
     void *data;
     struct diag *next;  /* followup diagnostics */
     span_t *span;
 } diag_t;
+
+/* Create and add diagnostic to report buffer. */
+status_t diag_add(
+    buffer_t *restrict report, arena_t *restrict arena,
+    diag_kind_t kind,
+    span_t *restrict span,
+    const char *summary, const char *label
+);
+
+/* Create and add a followup diagnostic to latest diagnostic in report. */
+status_t diag_followup(
+    buffer_t *restrict report, arena_t *restrict arena,
+    diag_kind_t kind,
+    span_t *restrict span,
+    const char *summary, const char *label
+);
 
 /* Renders diagnostics. Returns true in case of errors. */
 bool diag_dump(buffer_t *restrict report, src_t *restrict src);

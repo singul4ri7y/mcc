@@ -111,12 +111,9 @@ status_t driver(compile_ctx_t *restrict cctx) {
 
     buffer_t report;
     BUFFER_CREATE(&report, diag_t);
-
-    diag_t diag;
+    
     span_t span;
-    memset(&diag, 0, sizeof(diag));
     memset(&span, 0, sizeof(span));
-
     span.start.row = 2;
     span.start.col = 30;
     span.start.length = 21;
@@ -124,28 +121,18 @@ status_t driver(compile_ctx_t *restrict cctx) {
     span.end.col = 1;
     span.end.length = 1;
 
-    diag.span = &span;
-    diag.data = "\u0003some error happened, required 'something'\0'something' here";
-    diag.next = NULL;
-
-    diag_t followup;
-    memset(&followup, 0, sizeof(diag_t));
-    followup.data = "\u0001some stuff happened, be noted\0notice here";
-    diag.next = &followup;
+    diag_add(&report, &arena, DIAG_ERR, &span, "some error happened, required 'something'", "'something' here");
 
     span_t followup_span;
     followup_span.start = (src_loc_t) { .row = 1, .col = 16, .length = 1 };
     followup_span.end = (src_loc_t) { .row = 1, .col = 16, .length = 1 };
-    followup.span = &followup_span;
 
-    diag_t help;
-    memset(&help, 0, sizeof(help));
-    help.data = "\u0000fix this shit\0\0";
-    followup.next = &help;
+    diag_followup(&report, &arena, DIAG_NOTE, &followup_span, "some stuff happened, be noted", "notice here");
+    diag_followup(&report, &arena, DIAG_HELP, NULL, "some very unusefull help", NULL);
 
-    buffer_add(&report, &diag);
     diag_dump(&report, &src);
 
+    arena_release(&arena);
 
     return STATUS_OK;
 }

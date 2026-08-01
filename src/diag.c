@@ -149,6 +149,83 @@ static void diag_render(
     fprintf(stderr, "\n");
 }
 
+/* Creates a diag_t structure. */
+static status_t diag_create(
+    diag_t *restrict diag, arena_t *restrict arena,
+    diag_kind_t kind,
+    span_t *restrict span,
+    const char *summary, const char *label
+) {
+    status_t res = STATUS_OK;
+    memset(diag, 0, sizeof(*diag));
+
+    size_t summary_length = strlen(summary);
+    size_t total_length = 1 + summary_length + 2;
+    if(label != NULL) total_length += strlen(label);
+
+    char *data = arena_malloc(arena, total_length, 8);
+    if(data == NULL) { res = STATUS_NOMEM; goto end; }
+
+    ((unsigned char *) data)[0] = (unsigned char) kind;
+
+    strcpy(data + 1, summary);
+    if(label == NULL) data[total_length] = '\0';
+    else strcpy(data + summary_length + 2, label);
+
+    diag->data = (void *) data;
+    diag->span = span;
+
+end:
+    return res;
+}
+
+
+
+/* Create and add diagnostic to report buffer. */
+status_t diag_add(
+    buffer_t *restrict report, arena_t *restrict arena,
+    diag_kind_t kind,
+    span_t *restrict span,
+    const char *summary, const char *label
+) {
+    status_t res = STATUS_OK;
+    if(summary == NULL) { res = STATUS_INVARG; goto end; }
+
+    diag_t diag;
+    res = diag_create(&diag, arena, kind, span, summary, label);
+    if(!STATUS_ISOK(res)) goto end;
+
+    res = buffer_add(report, &diag);
+
+end:
+    return res;
+}
+
+/* Create and add a followup diagnostic to latest diagnostic in report. */
+status_t diag_followup(
+    buffer_t *restrict report, arena_t *restrict arena,
+    diag_kind_t kind,
+    span_t *restrict span,
+    const char *summary, const char *label
+) {
+    status_t res = STATUS_OK;
+    if(report->count == 0 || summary == NULL) {
+        res = STATUS_NOARG;
+        goto end;
+    }
+
+    diag_t *followup = ARENA_NEW(arena, diag_t);
+    if(followup == NULL) { res = STATUS_NOMEM; goto end; }
+    res = diag_create(followup, arena, kind, span, summary, label);
+    if(!STATUS_ISOK(res)) goto end;
+
+    diag_t *cur = BUFFER_BACK(report, diag_t);
+    while(cur->next != NULL) cur = cur->next;
+    cur->next = followup;
+
+end:
+    return res;
+}
 
 /* Renders diagnostics. Returns true in case of errors. */
 bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
