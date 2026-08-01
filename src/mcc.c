@@ -128,7 +128,7 @@ status_t driver(compile_ctx_t *restrict cctx) {
     followup_span.end = (src_loc_t) { .row = 1, .col = 16, .length = 1 };
 
     diag_followup(&report, &arena, DIAG_NOTE, &followup_span, "some stuff happened, be noted", "notice here");
-    diag_followup(&report, &arena, DIAG_HELP, NULL, "some very unusefull help", NULL);
+    diag_followup(&report, &arena, DIAG_HELP, NULL, "some very unuseful help", NULL);
 
     diag_dump(&report, &src);
 

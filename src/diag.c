@@ -48,9 +48,10 @@ static void span_render(span_t *restrict span, src_t *restrict src) {
     int len = line_render(src->name_and_content +
         src->line_offsets[span->start.row - 1]);
 
-    /* First span hightlight. */
+    /* First span hightlight, space until start of the span column. */
     fprintf(stderr, "    %*s   %*s", gutter, "", span->start.col - 1, "");
     fprintf(stderr, "%s", UTF8_LL);
+
     int upto = 0;
     /* Now we have three scenarios, 1) A single span 2) Single line different
        span and 3) Multi-line different span. */
@@ -60,7 +61,7 @@ static void span_render(span_t *restrict span, src_t *restrict src) {
     ) {
         if(span->start.length > 1) {
             upto = span->start.length - 2;
-            while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
+            goto hline_render;
         }
         fprintf(stderr, "%s", UTF8_LR);
         goto end;
@@ -70,29 +71,32 @@ static void span_render(span_t *restrict span, src_t *restrict src) {
         span->start.col != span->end.col
     ) {
         upto = span->end.col - span->start.col + span->end.length - 2;
-        while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
-        fprintf(stderr, "%s", UTF8_LR);
-        goto end;
+        goto hline_render;
     }
 
     /* Multi-line different span. */
+    /* Draw hline until the end of the line, including a downard turn to
+       indicate the span goes to next line. */
     upto = len - span->start.col - 1;
     while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
     fprintf(stderr, "%s\n", UTF8_UR);
 
-    /* If more than two lines. */
+    /* In case of more than two lines, print ellipsis to indicate that. */
     if(span->end.row - span->start.row > 1) {
         uint32_t middle_line_no = (span->end.row - span->start.row) / 2;
         middle_line_no += span->start.row;
-        fprintf(stderr, "    %*u |     ...\n", gutter, middle_line_no);
+        fprintf(stderr, "    %*u |             ...\n", gutter, middle_line_no);
     }
 
     /* Final line. */
     fprintf(stderr, "    %*u | ", gutter, (uint32_t) span->end.row);
     (void) line_render(src->name_and_content +
         src->line_offsets[span->end.row - 1]);
-    fprintf(stderr, "    %*s   ", gutter, "");
+    fprintf(stderr, "    %*s   ", gutter, "");  /* span offset with space */
+    
     upto = span->end.col - 1;
+
+hline_render:
     while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
     fprintf(stderr, "%s", UTF8_LR);
 
@@ -122,7 +126,7 @@ static void diag_render(
     src_t *restrict src,
     bool followup
 ) {
-    /* Use two more spaces for followups. */
+    /* Use two more spaces for followup diagnostics. */
     if(followup) fprintf(stderr, "  ");
     fprintf(stderr, "  ");
     /* Use color. */
@@ -131,21 +135,23 @@ static void diag_render(
     if(followup) fprintf(stderr, "%s ", UTF8_BULLET);
     else fprintf(stderr, "%s ", UTF8_DIAMOND);
 
-    /* Print kind message. */
+    /* Message kind. */
     fprintf(stderr, "%s", kind_msgs[kind]);
     fprintf(stderr, COLOR_RESET);
 
-    /* Line information. */
-    if(span)
-        fprintf(stderr, " in %d:%d", (int) span->start.row, (int) span->start.col);
-    fprintf(stderr, ": %s\n", summary);
+    /* Span info and label. */
+    if(span) {
+        fprintf(stderr, " in %d:%d: %s\n", (int) span->start.row,
+            (int) span->start.col, summary);
 
-    /* Render source lines dictated by span. */
-    span_render(span, src);
+        /* Render source lines dictated by span. */
+        span_render(span, src);
 
-    /* span_render() should not drop us to newline. Print the label and go
-       to new line. */
-    if(span && *label) fprintf(stderr, "  %s  %s\n", UTF8_LARROW, label);
+        /* span_render() should not drop us to newline. Print the label and go
+        to new line. */
+        if(*label) fprintf(stderr, "  %s  %s\n", UTF8_LARROW, label);
+    }
+    else fprintf(stderr, ": %s\n", summary);
     fprintf(stderr, "\n");
 }
 
@@ -285,8 +291,8 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
     }
     if(warnings > 0) {
         if(had_previous_stat) fprintf(stderr, ", ");
-        had_previous_stat = true;
         fprintf(stderr, "%d warning%s", warnings, warnings > 1 ? "s" : "");
+        had_previous_stat = true;
     }
     if(notes > 0) {
         if(had_previous_stat) fprintf(stderr, ", ");

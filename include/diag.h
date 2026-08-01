@@ -34,6 +34,9 @@ typedef struct span { src_loc_t start, end; } span_t;
    are not arena allocating the buffer for two reasons, 1. arena_realloc()
    in is too expensive and wasteful, 2. Storing diagnostic pointers in the
    buffer where the diagnostic is area allocated is bad data-oriented design. */
+/* This is probably a bad design, but keeping all the original diagnostics
+   close together is cache-friendly and elements will be flushed out on
+   buffer_reset() anyway. */
 typedef struct diag {
     /* Single byte diag_kind_t + summary + '\0' + label + '\0'. */
     void *data;
