@@ -13,15 +13,15 @@
 /* Helpers */
 /******************************************************************************/
 
-static void expect_kind(lex_t *lx, token_type_t expected) {
+static void expect_kind(lex_t *lx, token_kind_t expected) {
     token_t t = lex_scan_token(lx);
-    assert_int_equal(t.type, expected);
+    assert_int_equal(t.kind, expected);
 }
 
-static void expect_text(lex_t *lx, token_type_t expected_kind,
+static void expect_text(lex_t *lx, token_kind_t expected_kind,
                         const char *expected_text) {
     token_t t = lex_scan_token(lx);
-    assert_int_equal(t.type, expected_kind);
+    assert_int_equal(t.kind, expected_kind);
     assert_int_equal(t.length, (int)strlen(expected_text));
     assert_memory_equal(t.start, expected_text, (size_t)t.length);
 }
@@ -722,7 +722,7 @@ static void test_block_comment_multiline(void **state) {
     expect_text(&lx, TOKEN_IDENT, "a");
     expect_text(&lx, TOKEN_IDENT, "b");
     token_t t = lex_scan_token(&lx);
-    assert_int_equal(t.type, TOKEN_EOF);
+    assert_int_equal(t.kind, TOKEN_EOF);
 }
 
 static void test_empty_block_comment(void **state) {
@@ -812,7 +812,7 @@ static void test_error_token_location(void **state) {
     t = lex_scan_token(&lx);  /* int at col 1, len 3 */
     assert_int_equal(t.loc.col, 1);
     t = lex_scan_token(&lx);  /* @ error - col has advanced past @ */
-    assert_int_equal(t.type, TOKEN_ERROR);
+    assert_int_equal(t.kind, TOKEN_ERROR);
     assert_int_equal(t.loc.col, 6);
     t = lex_scan_token(&lx);  /* x at col 7 */
     assert_int_equal(t.loc.col, 7);
@@ -961,7 +961,7 @@ static void test_scan_tokens_empty(void **state) {
     assert_int_equal(buff.count, 1);  /* just TOKEN_EOF */
 
     token_t *tok = (token_t *)buff.data;
-    assert_int_equal(tok[0].type, TOKEN_EOF);
+    assert_int_equal(tok[0].kind, TOKEN_EOF);
 
     buffer_release(&buff);
 }
@@ -975,7 +975,7 @@ static void test_scan_tokens_simple(void **state) {
     int ret = lex_scan_tokens(&lx, &buff);
     assert_int_equal(ret, STATUS_OK);
 
-    token_type_t expected[] = {
+    token_kind_t expected[] = {
         TOKEN_INT, TOKEN_IDENT, TOKEN_ASGN, TOKEN_NUMBER, TOKEN_SEMICOLON,
         TOKEN_EOF,
     };
@@ -983,7 +983,7 @@ static void test_scan_tokens_simple(void **state) {
 
     token_t *tok = (token_t *)buff.data;
     for (size_t i = 0; i < buff.count; i++)
-        assert_int_equal(tok[i].type, expected[i]);
+        assert_int_equal(tok[i].kind, expected[i]);
 
     buffer_release(&buff);
 }
@@ -999,10 +999,10 @@ static void test_scan_tokens_with_errors(void **state) {
     assert_int_equal(buff.count, 4);  /* INT, ERROR, IDENT, EOF */
 
     token_t *tok = (token_t *)buff.data;
-    assert_int_equal(tok[0].type, TOKEN_INT);
-    assert_int_equal(tok[1].type, TOKEN_ERROR);
-    assert_int_equal(tok[2].type, TOKEN_IDENT);
-    assert_int_equal(tok[3].type, TOKEN_EOF);
+    assert_int_equal(tok[0].kind, TOKEN_INT);
+    assert_int_equal(tok[1].kind, TOKEN_ERROR);
+    assert_int_equal(tok[2].kind, TOKEN_IDENT);
+    assert_int_equal(tok[3].kind, TOKEN_EOF);
 
     buffer_release(&buff);
 }
@@ -1019,8 +1019,8 @@ static void test_scan_tokens_unterminated_string(void **state) {
     assert_int_equal(buff.count, 2);
 
     token_t *tok = (token_t *)buff.data;
-    assert_int_equal(tok[0].type, TOKEN_ERROR);
-    assert_int_equal(tok[1].type, TOKEN_EOF);
+    assert_int_equal(tok[0].kind, TOKEN_ERROR);
+    assert_int_equal(tok[1].kind, TOKEN_EOF);
 
     buffer_release(&buff);
 }
@@ -1032,7 +1032,7 @@ static void test_scan_tokens_unterminated_string(void **state) {
 static void test_snippet_function(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "int add(int a, int b) { return a + b; }");
-    token_type_t expected[] = {
+    token_kind_t expected[] = {
         TOKEN_INT, TOKEN_IDENT, TOKEN_LPAREN,
         TOKEN_INT, TOKEN_IDENT, TOKEN_COMMA,
         TOKEN_INT, TOKEN_IDENT, TOKEN_RPAREN,
@@ -1048,7 +1048,7 @@ static void test_snippet_function(void **state) {
 static void test_snippet_struct(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "typedef struct { int x; float y; } Point;");
-    token_type_t expected[] = {
+    token_kind_t expected[] = {
         TOKEN_TYPEDEF, TOKEN_STRUCT, TOKEN_LBRACE,
         TOKEN_INT,   TOKEN_IDENT, TOKEN_SEMICOLON,
         TOKEN_FLOAT, TOKEN_IDENT, TOKEN_SEMICOLON,
@@ -1062,7 +1062,7 @@ static void test_snippet_struct(void **state) {
 static void test_snippet_for_loop(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "for (int i = 0; i < 10; i++) {}");
-    token_type_t expected[] = {
+    token_kind_t expected[] = {
         TOKEN_FOR, TOKEN_LPAREN,
         TOKEN_INT, TOKEN_IDENT, TOKEN_ASGN, TOKEN_NUMBER, TOKEN_SEMICOLON,
         TOKEN_IDENT, TOKEN_LT, TOKEN_NUMBER, TOKEN_SEMICOLON,
@@ -1077,7 +1077,7 @@ static void test_snippet_for_loop(void **state) {
 static void test_snippet_mixed_operators(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "x <<= 2; y >>= 3; a &= b; c |= d; e ^= f;");
-    token_type_t expected[] = {
+    token_kind_t expected[] = {
         TOKEN_IDENT, TOKEN_SHLASGN, TOKEN_NUMBER, TOKEN_SEMICOLON,
         TOKEN_IDENT, TOKEN_SHRASGN, TOKEN_NUMBER, TOKEN_SEMICOLON,
         TOKEN_IDENT, TOKEN_ANDASGN, TOKEN_IDENT, TOKEN_SEMICOLON,
@@ -1092,7 +1092,7 @@ static void test_snippet_mixed_operators(void **state) {
 static void test_snippet_preprocessor_directive(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "#define FOO 42\nint x;");
-    token_type_t expected[] = {
+    token_kind_t expected[] = {
         TOKEN_HASH,
         TOKEN_IDENT,   /* define */
         TOKEN_IDENT,   /* FOO */
@@ -1115,7 +1115,7 @@ static void test_snippet_hex_float_with_suffixes(void **state) {
 static void test_snippet_pointer_arithmetic(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "p->x = arr[i++];");
-    token_type_t expected[] = {
+    token_kind_t expected[] = {
         TOKEN_IDENT, TOKEN_ARROW, TOKEN_IDENT, TOKEN_ASGN,
         TOKEN_IDENT, TOKEN_LSQUARE, TOKEN_IDENT, TOKEN_INC, TOKEN_RSQUARE,
         TOKEN_SEMICOLON,

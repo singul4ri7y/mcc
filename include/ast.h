@@ -2,6 +2,7 @@
 #define MCC_AST_H
 
 #include "lex.h"
+#include "diag.h"
 
 /* The target is to keep the structures as closely tied as possible. Hence,
    the use of pointer to a structure is very scarce in most of the structures
@@ -10,19 +11,13 @@
    Links/pointers were used in cases where we have either a list or incomplete
    types. */
 /* The only exception is the expression structure `expr_t` to reduce
-   suffering during pratt parsing. */
+   suffering during pratt parsing. And also `span_t` as keeping multiple spans
+   which are only used while emitting diagnostics are waste of memory. */
 
 /* Forward declaration. */
 typedef struct direct_declarator direct_declarator_t;
 typedef struct stmt stmt_t;
 typedef struct expr expr_t;
-
-/* Token span of the node, e.g. "x * y + z" expression spans from token x
-   to token z. Mostly used for error reporting. */
-typedef struct span {
-    token_t first;
-    token_t last;
-} span_t;
 
 /* ---- NODE & DECLARATIONS ---- */
 

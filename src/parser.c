@@ -87,9 +87,9 @@ static expr_t *i_assign(parser_t *restrict p, expr_t *lhs);
 
 
 /* EOF token. */
-static token_t eof = { .type = TOKEN_EOF };
+static token_t eof = { .kind = TOKEN_EOF };
 /* Consider it as a None type token. */
-static token_t foobar = { .type = TOKEN_FOOBAR };
+static token_t foobar = { .kind = TOKEN_FOOBAR };
 
 /* "p_" -> prefix functions, "i_" -> infix functions. */
 static parse_rule_t rules[] = {
@@ -199,7 +199,7 @@ static parse_rule_t rules[] = {
 };
 
 static parse_rule_t none_rule = { NULL, NULL, PREC_NONE };
-static parse_rule_t *get_rule(token_type_t type) {
+static parse_rule_t *get_rule(token_kind_t type) {
     size_t n = sizeof(rules) / sizeof(rules[0]);
 
     if ((size_t) type >= n)
@@ -237,8 +237,8 @@ end:
 /* Helper functions on top of _peek_n(). */
 static token_t peek(parser_t *restrict p) { return peek_n(p, 0); }
 static token_t prev(parser_t *restrict p) { return peek_n(p, -1); }
-static bool check(parser_t *restrict p, token_type_t type) {
-    return peek(p).type == type;
+static bool check(parser_t *restrict p, token_kind_t kind) {
+    return peek(p).kind == kind;
 }
 static bool is_at_end(parser_t *restrict p) { return check(p, TOKEN_EOF); }
 
@@ -325,6 +325,69 @@ static bool token_equal(token_t a, token_t b) {
         memcmp(a.start, b.start, a.length * sizeof(char)) == 0;
 }
 
+/* Add diagnostics at some token position. Both summary and label strings are
+   formatted and uses the same variable argument list. */
+#define DIAG_SUMMARY_MAX_LEN    128
+#define DIAG_LABEL_MAX_LEN      64
+static void diag_at(
+    parser_t *restrict p,
+    diag_kind_t kind, span_t *restrict span,
+    const char *s_fmt, const char *l_fmt, ...
+) {
+    // TODO: Add this to diag_add and diag_followup.
+    char summary[DIAG_SUMMARY_MAX_LEN], label[DIAG_LABEL_MAX_LEN];
+
+    va_list va;
+    va_start(va, l_fmt);
+
+    vsnprintf(summary, DIAG_SUMMARY_MAX_LEN, s_fmt, va);
+    vsnprintf(label, DIAG_LABEL_MAX_LEN, l_fmt, va);
+
+    va_end(va);
+
+    switch(kind) {
+    case DIAG_ERR:
+        p->had_error = true; break;
+
+    case DIAG_FATAL:
+        p->fatal_error = true; break;
+
+    default: break;
+    }
+
+    (void) diag_add(p->report, p->arena, kind, span, summary, label);
+}
+
+/* Adds a follow-up diagnostic. */
+static void diag_(
+    parser_t *restrict p,
+    diag_kind_t kind, span_t *restrict span,
+    const char *s_fmt, const char *l_fmt, ...
+) {
+    char summary[DIAG_SUMMARY_MAX_LEN], label[DIAG_LABEL_MAX_LEN];
+
+    va_list va;
+    va_start(va, l_fmt);
+
+    vsnprintf(summary, DIAG_SUMMARY_MAX_LEN, s_fmt, va);
+    vsnprintf(label, DIAG_LABEL_MAX_LEN, l_fmt, va);
+
+    va_end(va);
+
+    switch(kind) {
+    case DIAG_ERR:
+        p->had_error = true; break;
+
+    case DIAG_FATAL:
+        p->fatal_error = true; break;
+
+    default: break;
+    }
+
+    (void) diag_followup(p->report, p->arena, kind, span, summary, label);
+}
+
+// TODO: Remove this
 /* Add an error diagnostic. */
 static void error_at(parser_t *restrict p, token_t token, const char *fmt, ...) {
     if(p->panic_mode) goto out;
@@ -3263,12 +3326,18 @@ end:
 
 /* Initialize/create the parser. */
 status_t parser_create(
-    parser_t *restrict p, arena_t *restrict arena, lex_t *restrict lx
+    parser_t *restrict p, arena_t *restrict arena,
+    buffer_t *restrict report,
+    const char *src
 ) {
     status_t res = STATUS_OK;
-    if(p == NULL || lx == NULL) { res = STATUS_NOARG; goto out; }
+    if(p == NULL || src == NULL) { res = STATUS_NOARG; goto out; }
+
     memset(p, 0, sizeof(*p));
     p->arena = arena;
+    p->report = report;
+
+    res = BUFFER_CREATE(&p->token_kinds)
 
     if(!STATUS_ISOK(res = BUFFER_CREATE(&p->tokens, token_t))) {
         parser_fatal_error_wo_token(p, res, "could not create token buffer");

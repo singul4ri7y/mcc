@@ -111,7 +111,7 @@ status_t driver(compile_ctx_t *restrict cctx) {
 
     buffer_t report;
     BUFFER_CREATE(&report, diag_t);
-    
+
     span_t span;
     memset(&span, 0, sizeof(span));
     span.start.row = 2;

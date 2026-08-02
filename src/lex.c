@@ -1,6 +1,8 @@
+#include <stdio.h>
 #include <stdbool.h>
 #include <string.h>
 #include "lex.h"
+#include "diag.h"
 
 
 /* Include perfectly hashed keywords compiled by GPerf. */
@@ -8,32 +10,49 @@
 
 
 /* Create and generically populate token structure and return. */
-static token_t make_token(lex_t *restrict lx, token_type_t type) {
+static token_t make_token(lex_t *restrict lx, tk_t kind) {
     token_t token;
-    token.start = lx->start;
-    token.type = type;
+    memset(&token, 0, sizeof(token));
+
+    token.start = (uint64_t) lx->start;
+    token.kind = kind;
     token.length = (int) (lx->current - lx->start);
-    token.loc = lx->loc;
+    token.row = lx->row, token.col = lx->col;
 
     /* The column points to the current character we are at, not at the start
        of the lexeme. */
-    token.loc.col -= token.length;
+    token.col -= token.length;
 
     return token;
 }
 
-/* Create and return an error token. The `.start` field is the error message. */
-static token_t error_token(lex_t *restrict lx, const char *message) {
-    token_t token;
-    token.start = message;
-    token.type = TOKEN_ERROR;
-    token.length = (int) strlen(message);
-    token.loc = lx->loc;
+/* Create and return an error token. The 'start' is the index of the diagnostic. */
+static token_t error_token(
+    lex_t *restrict lx,
+    const char *summary, const char *label
+) {
+    token_t res;
+    res.kind = TOKEN_FOOBAR;
 
-    /* We don't have to adjust the column location here, because error token
-       column should always point to the character we triggered error at. */
+    span_t *error_span = ARENA_NEW(lx->arena, span_t);
+    if(error_span == NULL) goto end;
+    error_span->start = (src_loc_t) {
+        .row = lx->row, .col = lx->col,
+        .length = (int) (lx->current - lx->start)
+    };
+    /* Adjust column. */
+    error_span->start.col -= error_span->start.length;
+    error_span->end = error_span->start;
 
-    return token;
+    status_t stat = diag_add(lx->lex_report, lx->arena, DIAG_ERR, error_span,
+        summary, label);
+    if(!STATUS_ISOK(stat)) goto end;
+
+    res.start = lx->lex_report->count - 1;  /* diag index */
+    res.kind = TOKEN_ERROR;
+
+end:
+    return res;
 }
 
 /* Are we at the end of the source? */
@@ -50,9 +69,9 @@ static char advance(lex_t *restrict lx) {
     ch = *lx->current++;
     /* Handle row and columns. */
     if(ch == '\n') {  /* newline */
-        lx->loc.row++;
-        lx->loc.col = 1;
-    } else lx->loc.col++;
+        lx->row++;
+        lx->col = 1;
+    } else lx->col++;
 
 out:
     return ch;
@@ -189,7 +208,7 @@ static token_t identifier(lex_t *restrict lx) {
     /* Keyword lookup. */
     const lex_keyword_t *kw = lex_keyword_lookup(lx->start,
         (size_t) (lx->current - lx->start));
-    return make_token(lx, kw != NULL ? kw->type : TOKEN_IDENT);
+    return make_token(lx, kw != NULL ? kw->kind : TOKEN_IDENT);
 }
 
 /* Creates and returns a character literal. */
@@ -200,7 +219,9 @@ static token_t char_(lex_t *restrict lx) {
     /* Consume the characters for, e.g. U'\u2323'. */
     while((ch = peek(lx)) != '\'' && !is_at_end(lx)) {
         if(ch == '\n') {
-            token = error_token(lx, "missing terminating \"'\" character");
+            token = error_token(lx, "unterminated character literal at the end "
+                                    "of the line",
+                                    "expected termination character \"'\" here");
             goto end;
         }
 
@@ -210,8 +231,8 @@ static token_t char_(lex_t *restrict lx) {
     }
 
     if(is_at_end(lx)) {
-        token = error_token(lx, "unterminated character literal at the end, "
-                                "missing \"'\" character");
+        token = error_token(lx, "unterminated character literal at the end",
+                                "expected termination character  \"'\" here");
         goto end;
     }
 
@@ -231,7 +252,9 @@ static token_t string(lex_t *restrict lx) {
     /* Consume string characters. */
     while((ch = peek(lx)) != '"' && !is_at_end(lx)) {
         if(ch == '\n') {
-            token = error_token(lx, "missing terminating '\"' character");
+            token = error_token(lx, "unterminated string literal at the end "
+                                    "of the line",
+                                    "expected termination character '\"' here");
             goto end;
         }
 
@@ -241,8 +264,8 @@ static token_t string(lex_t *restrict lx) {
     }
 
     if(is_at_end(lx)) {
-        token = error_token(lx, "unterminated string literal at the end, "
-                                "missing '\"' character");
+        token = error_token(lx, "unterminated string literal at the end",
+                                "expected termination character '\"' here");
         goto end;
     }
 
@@ -257,12 +280,14 @@ end:
 
 status_t lex_create(
     lex_t *restrict lx,
-    const char *filename, const char *source
+    buffer_t *restrict lex_report, arena_t *restrict arena,
+    const char *source
 ) {
     lx->start = lx->current = source;
-    lx->loc.filename = filename;
-    lx->loc.row = 1;
-    lx->loc.col = 1;
+    lx->lex_report = lex_report;
+    lx->arena = arena;
+    lx->row = 1;
+    lx->col = 1;
 
     return STATUS_OK;
 }
@@ -459,22 +484,42 @@ token_t lex_scan_token(lex_t *restrict lx) {
         goto end;
     }
 
-    /* Unsupported character. formatting will be used in the parser. */
-    token = error_token(lx, "stray character");
+    /* Unsupported character. */
+    char stray_char_msg[32];
+    snprintf(stray_char_msg, 32, "stray character '%c'", ch);
+    token = error_token(lx, stray_char_msg, "unknown character here");
 
 end:
     return token;
 }
 
-status_t lex_scan_tokens(lex_t *restrict lx, buffer_t *restrict buff) {
+/* Scan all the possible tokens and store them in the provided buffers. */
+status_t lex_scan_tokens(
+    lex_t *restrict lx,
+    buffer_t *restrict kind_buff, buffer_t *restrict rest_buff
+) {
     status_t res = STATUS_OK;
     token_t token;
-    token.type = TOKEN_FOOBAR;
+    token.kind = TOKEN_FOOBAR;
 
     /* Scan and push tokens until EOF. */
-    while(token.type != TOKEN_EOF) {
+    while(token.kind != TOKEN_EOF) {
         token = lex_scan_token(lx);
-        if(!STATUS_ISOK(res = buffer_add(buff, &token)))
+
+        tk_t kind = token.kind;
+        token_rest_t rest;
+        rest.start = (const char *) token.start;
+        rest.loc = (src_loc_t) {
+            .row = token.row,
+            .col = token.col,
+            .length = token.length
+        };
+
+        /* Add to buffer. */
+        if(!STATUS_ISOK(res = buffer_add(kind_buff, &kind)))
+            break;
+
+        if(!STATUS_ISOK(res = buffer_add(rest_buff, &rest)))
             break;
     }
 

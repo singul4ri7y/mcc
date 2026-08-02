@@ -8,7 +8,7 @@
 
 struct lex_keyword {
     const char *name;
-    token_type_t type;
+    token_kind_t kind;
 };
 typedef struct lex_keyword lex_keyword_t;
 
