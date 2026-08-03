@@ -29,7 +29,7 @@ static token_t make_token(lex_t *restrict lx, tk_t kind) {
 /* Create and return an error token. The 'start' is the index of the diagnostic. */
 static token_t error_token(
     lex_t *restrict lx,
-    const char *summary, const char *label
+    const char *s_fmt, const char *l_fmt, ...
 ) {
     token_t res;
     res.kind = TOKEN_FOOBAR;
@@ -44,9 +44,11 @@ static token_t error_token(
     error_span->start.col -= error_span->start.length;
     error_span->end = error_span->start;
 
-    status_t stat = diag_add(lx->lex_report, lx->arena, DIAG_ERR, error_span,
-        summary, label);
-    if(!STATUS_ISOK(stat)) goto end;
+    va_list va;
+    va_start(va, l_fmt);
+    (void) diag_add(lx->lex_report, lx->arena, DIAG_ERR, error_span,
+        s_fmt, l_fmt, va);
+    va_end(va);
 
     res.start = lx->lex_report->count - 1;  /* diag index */
     res.kind = TOKEN_ERROR;
@@ -485,9 +487,8 @@ token_t lex_scan_token(lex_t *restrict lx) {
     }
 
     /* Unsupported character. */
-    char stray_char_msg[32];
-    snprintf(stray_char_msg, 32, "stray character '%c'", ch);
-    token = error_token(lx, stray_char_msg, "unknown character here");
+    token = error_token(lx, "stray character found, '%c'",
+                            "unknown character '%c' here", ch, ch);
 
 end:
     return token;
@@ -499,11 +500,10 @@ status_t lex_scan_tokens(
     buffer_t *restrict kind_buff, buffer_t *restrict rest_buff
 ) {
     status_t res = STATUS_OK;
-    token_t token;
-    token.kind = TOKEN_FOOBAR;
 
     /* Scan and push tokens until EOF. */
-    while(token.kind != TOKEN_EOF) {
+    token_t token = lex_scan_token(lx);
+    do {
         token = lex_scan_token(lx);
 
         tk_t kind = token.kind;
@@ -521,7 +521,7 @@ status_t lex_scan_tokens(
 
         if(!STATUS_ISOK(res = buffer_add(rest_buff, &rest)))
             break;
-    }
+    } while(token.kind != TOKEN_EOF);
 
     return res;
 }

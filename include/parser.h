@@ -9,12 +9,13 @@
 
 typedef struct parser {
     arena_t *arena;
-    tk_t *token_kinds;
-    void *token_rest;       /* rest of the token info */
-    int count;              /* token count */
-    int pos;                /* current token position. */
+    tk_t *tk_kind;
+    token_rest_t *tk_rest;    /* rest of the token info */
+    int count;                /* token count */
+    int pos;                  /* current token position. */
     buffer_t *report;
-    diag_t *lex_reports;
+    buffer_t *span;           /* buffer to hold spans */
+    diag_t *lex_report;
     buffer_t scopes;
     unsigned int panic_mode : 1;
     unsigned int had_error : 1;
@@ -28,13 +29,21 @@ typedef struct parser {
 /* Initialize/create the parser. */
 status_t parser_create(
     parser_t *restrict p, arena_t *restrict arena,
-    buffer_t *restrict report,
     const char *src
+);
+
+/* (Re)loads the parser with source tokens, error report buff and new scope
+   buffer. */
+status_t parser_reload(
+    parser_t *restrict p,
+    buffer_t *restrict report, const char *source
 );
 
 /* Parse a Material C translation unit. Buffer is created and migrated. */
 status_t parse_mc_translation_unit(
-    parser_t *restrict p, buffer_t *restrict decls
+    parser_t *restrict p,
+    buffer_t *restrict report,
+    buffer_t *restrict decls, buffer_t *restrict spans
 );
 
 /* Returns true if everything is alright with the parser. */

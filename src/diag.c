@@ -93,7 +93,7 @@ static void span_render(span_t *restrict span, src_t *restrict src) {
     (void) line_render(src->name_and_content +
         src->line_offsets[span->end.row - 1]);
     fprintf(stderr, "    %*s   ", gutter, "");  /* span offset with space */
-    
+
     upto = span->end.col - 1;
 
 hline_render:
@@ -160,10 +160,17 @@ static status_t diag_create(
     diag_t *restrict diag, arena_t *restrict arena,
     diag_kind_t kind,
     span_t *restrict span,
-    const char *summary, const char *label
+    const char *s_fmt, const char *l_fmt,
+    va_list va
 ) {
     status_t res = STATUS_OK;
     memset(diag, 0, sizeof(*diag));
+
+    char summary[DIAG_SUMMARY_MAX_LENGTH], label[DIAG_LABEL_MAX_LENGTH];
+    vsnprintf(summary, DIAG_SUMMARY_MAX_LENGTH, s_fmt, va);
+    if(label != NULL)
+        vsnprintf(label, DIAG_LABEL_MAX_LENGTH, l_fmt, va);
+    else label[0] = '\0';
 
     size_t summary_length = strlen(summary);
     size_t total_length = 1 + summary_length + 2;
@@ -175,8 +182,7 @@ static status_t diag_create(
     ((unsigned char *) data)[0] = (unsigned char) kind;
 
     strcpy(data + 1, summary);
-    if(label == NULL) data[total_length] = '\0';
-    else strcpy(data + summary_length + 2, label);
+    strcpy(data + summary_length + 2, label);
 
     diag->data = (void *) data;
     diag->span = span;
@@ -186,19 +192,20 @@ end:
 }
 
 
-
-/* Create and add diagnostic to report buffer. */
+/* Create and add diagnostic to report buffer. Formatting used in both summary
+   and label using the same variable argument list. */
 status_t diag_add(
     buffer_t *restrict report, arena_t *restrict arena,
     diag_kind_t kind,
     span_t *restrict span,
-    const char *summary, const char *label
+    const char *s_fmt, const char *l_fmt,
+    va_list va
 ) {
     status_t res = STATUS_OK;
-    if(summary == NULL) { res = STATUS_INVARG; goto end; }
+    if(s_fmt == NULL) { res = STATUS_INVARG; goto end; }
 
     diag_t diag;
-    res = diag_create(&diag, arena, kind, span, summary, label);
+    res = diag_create(&diag, arena, kind, span, s_fmt, l_fmt, va);
     if(!STATUS_ISOK(res)) goto end;
 
     res = buffer_add(report, &diag);
@@ -207,22 +214,25 @@ end:
     return res;
 }
 
-/* Create and add a followup diagnostic to latest diagnostic in report. */
+/* Create and add a followup diagnostic to latest diagnostic in report.
+   Formatting used in both summary and label and shares the same variable
+   argument list. */
 status_t diag_followup(
     buffer_t *restrict report, arena_t *restrict arena,
     diag_kind_t kind,
     span_t *restrict span,
-    const char *summary, const char *label
+    const char *s_fmt, const char *l_fmt,
+    va_list va
 ) {
     status_t res = STATUS_OK;
-    if(report->count == 0 || summary == NULL) {
+    if(report->count == 0 || s_fmt == NULL) {
         res = STATUS_NOARG;
         goto end;
     }
 
     diag_t *followup = ARENA_NEW(arena, diag_t);
     if(followup == NULL) { res = STATUS_NOMEM; goto end; }
-    res = diag_create(followup, arena, kind, span, summary, label);
+    res = diag_create(followup, arena, kind, span, s_fmt, l_fmt, va);
     if(!STATUS_ISOK(res)) goto end;
 
     diag_t *cur = BUFFER_BACK(report, diag_t);

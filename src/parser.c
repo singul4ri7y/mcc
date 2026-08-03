@@ -7,7 +7,11 @@
 #include "status.h"
 #include "parser.h"
 
-
+/* Get the token kind at ith index. */
+#define TK(i)      (p->tk_kind[(i)])
+/* Get token information at ith index. */
+#define REST(i)    (p->tk_rest[(i)])
+/* Helper macro to check parser fatality. */
 #define parser_has_fatality(p)    ((p)->fatal_error)
 
 
@@ -48,7 +52,12 @@ typedef struct scope {
 
 
 /* FORWARD DECLARATIONS. */
-static void error_at(parser_t *restrict p, token_t token, const char *fmt, ...);
+static void fatal_error(
+    parser_t *restrict p,
+    span_t *restrict span,
+    const char *s_fmt, const char *l_fmt, ...
+);
+static void fatal_error_no_span(parser_t *restrict p, const char *s_fmt, ...);
 static bool is_decl_spec(parser_t *restrict p, token_t tok, bool allow_storage,
     bool allow_fn);
 static bool parse_decl_spec(parser_t *restrict p, decl_spec_t *restrict spec,
@@ -85,11 +94,6 @@ static expr_t *i_binary(parser_t *restrict p, expr_t *restrict lhs);
 static expr_t *i_postfix(parser_t *restrict p, expr_t *restrict subject);
 static expr_t *i_assign(parser_t *restrict p, expr_t *lhs);
 
-
-/* EOF token. */
-static token_t eof = { .kind = TOKEN_EOF };
-/* Consider it as a None type token. */
-static token_t foobar = { .kind = TOKEN_FOOBAR };
 
 /* "p_" -> prefix functions, "i_" -> infix functions. */
 static parse_rule_t rules[] = {
@@ -199,77 +203,80 @@ static parse_rule_t rules[] = {
 };
 
 static parse_rule_t none_rule = { NULL, NULL, PREC_NONE };
-static parse_rule_t *get_rule(token_kind_t type) {
+static parse_rule_t *get_rule(tk_t kind) {
     size_t n = sizeof(rules) / sizeof(rules[0]);
 
-    if ((size_t) type >= n)
+    if ((size_t) kind >= n)
         return &none_rule;
 
-    return &rules[type];
+    return &rules[kind];
 }
 
-/* Peek at the nth token. Negative indexing supported. Error tokens ignored. */
-static token_t peek_n(parser_t *restrict p, int n) {
-    token_t res;
-
+/* Peek nth index excluding error token. Takes relative index, returns absolute
+   index to the token pool. */
+static int peek_n(parser_t *restrict p, int n) {
     n += p->pos;
     /* Negative indexing. */
-    if(n < 0) n += p->tokens.count;
+    if(n < 0) n += p->count;
     /* Exceeding token boundaries. EOF. */
-    if(n < 0 || n >= (int) p->tokens.count) { res = eof; goto end; }
+    if(n < 0 || n >= p->count) goto end;
 
     /* Ignore error tokens. The peek_n() pretends that the error tokens do
        not exist. */
-    while(n < (int) p->tokens.count) {
-        res = *BUFFER_GET(&p->tokens, token_t, n);
-        if(res.type != TOKEN_ERROR) goto end;
+    while(n < p->count) {
+        if(TK(n) != TOKEN_ERROR) goto end;
         n++;
     }
 
-    /* We are at the end while processing error tokens. */
-    if(res.type == TOKEN_ERROR && n >= (int) p->tokens.count)
-        res = eof;
+    /* If we are not at the end processing error tokens. */
+    if(TK(n) == TOKEN_ERROR && n >= p->count)
+        n = p->count - 1;
 
 end:
-    return res;
+    return n;
 }
 
 /* Helper functions on top of _peek_n(). */
-static token_t peek(parser_t *restrict p) { return peek_n(p, 0); }
-static token_t prev(parser_t *restrict p) { return peek_n(p, -1); }
-static bool check(parser_t *restrict p, token_kind_t kind) {
-    return peek(p).kind == kind;
+static int peek(parser_t *restrict p) { return peek_n(p, 0); }
+static int prev(parser_t *restrict p) { return peek_n(p, -1); }
+static bool check(parser_t *restrict p, tk_t kind) {
+    return TK(peek(p)) == kind;
 }
 static bool is_at_end(parser_t *restrict p) { return check(p, TOKEN_EOF); }
 
 /* Fight racism against error tokens. */
-static token_t non_racist_peek(parser_t *restrict p) {
-    token_t tok;
-    if(p->pos >= (int) p->tokens.count) {
-        tok = eof;
+static int non_racist_peek(parser_t *restrict p) {
+    int tok_idx;
+    if(p->pos >= p->count) {
+        tok_idx = p->count - 1;  /* eof */
         goto out;
     }
 
-    tok = *BUFFER_GET(&p->tokens, token_t, p->pos);
+    tok_idx = p->pos;
 
 out:
-    return tok;
+    return tok_idx;
 }
 
 /* Non-racist variant of is_at_end() used in advance(). */
 static bool non_racist_is_at_end(parser_t *restrict p) {
-    return non_racist_peek(p).type == TOKEN_EOF;
+    return TK(non_racist_peek(p)) == TOKEN_EOF;
 }
 
-/* Advance by one token. */
-static token_t advance(parser_t *restrict p) {
-    token_t res = eof;
+/* Advance by one token. Returns consumed token index. */
+static int advance(parser_t *restrict p) {
+    int res = p->count - 1;  /* eof */
     if(non_racist_is_at_end(p)) goto end;
 
     res = non_racist_peek(p);
     /* Report error tokens. */
-    while(res.type == TOKEN_ERROR) {
-        error_at(p, res, "%.*s", res.length, res.start);
+    while(TK(res) == TOKEN_ERROR) {
+        diag_t lex_diag = p->lex_report[(int) REST(res).start];
+        if(!STATUS_ISOK(buffer_add(p->report, &lex_diag))) {
+            parser_fatal_error_no_span(p, "failed to push lex error "
+                                          "diagnostic");
+        }
+
         p->pos++;
         res = non_racist_peek(p);
     }
@@ -281,10 +288,10 @@ end:
 }
 
 /* Consume a token and return true if matches. Return false otherwise. */
-static bool match(parser_t *restrict p, token_type_t expected) {
+static bool match(parser_t *restrict p, tk_t expected) {
     bool res = false;
     if(check(p, expected)) {
-        advance(p);
+        (void) advance(p);
         res = true;
     }
 
@@ -327,121 +334,92 @@ static bool token_equal(token_t a, token_t b) {
 
 /* Add diagnostics at some token position. Both summary and label strings are
    formatted and uses the same variable argument list. */
-#define DIAG_SUMMARY_MAX_LEN    128
-#define DIAG_LABEL_MAX_LEN      64
-static void diag_at(
+static void parser_diag(
     parser_t *restrict p,
     diag_kind_t kind, span_t *restrict span,
     const char *s_fmt, const char *l_fmt, ...
 ) {
-    // TODO: Add this to diag_add and diag_followup.
-    char summary[DIAG_SUMMARY_MAX_LEN], label[DIAG_LABEL_MAX_LEN];
+    p->had_error   = (kind == DIAG_ERR);
+    p->panic_mode  = (kind == DIAG_ERR);
+    p->fatal_error = (kind == DIAG_FATAL);
 
     va_list va;
     va_start(va, l_fmt);
-
-    vsnprintf(summary, DIAG_SUMMARY_MAX_LEN, s_fmt, va);
-    vsnprintf(label, DIAG_LABEL_MAX_LEN, l_fmt, va);
-
+    (void) diag_add(p->report, p->arena, kind, span, s_fmt, l_fmt, va);
     va_end(va);
-
-    switch(kind) {
-    case DIAG_ERR:
-        p->had_error = true; break;
-
-    case DIAG_FATAL:
-        p->fatal_error = true; break;
-
-    default: break;
-    }
-
-    (void) diag_add(p->report, p->arena, kind, span, summary, label);
 }
 
-/* Adds a follow-up diagnostic. */
-static void diag_(
+/* Adds a follow-up diagnostic to previous diagnostic. */
+static void parser_diag_followup(
     parser_t *restrict p,
     diag_kind_t kind, span_t *restrict span,
     const char *s_fmt, const char *l_fmt, ...
 ) {
-    char summary[DIAG_SUMMARY_MAX_LEN], label[DIAG_LABEL_MAX_LEN];
+    p->had_error   = (kind == DIAG_ERR);
+    p->panic_mode  = (kind == DIAG_ERR);
+    p->fatal_error = (kind == DIAG_FATAL);
 
     va_list va;
     va_start(va, l_fmt);
-
-    vsnprintf(summary, DIAG_SUMMARY_MAX_LEN, s_fmt, va);
-    vsnprintf(label, DIAG_LABEL_MAX_LEN, l_fmt, va);
-
+    (void) diag_followup(p->report, p->arena, kind, span, s_fmt, l_fmt, va);
     va_end(va);
+}
 
-    switch(kind) {
-    case DIAG_ERR:
-        p->had_error = true; break;
+/* Fatal error diagnostic. */
+#define FATAL_ERROR_MAX_CHAR_LENGTH    128
+static void parser_fatal_error(
+    parser_t *restrict p,
+    span_t *restrict span,
+    const char *s_fmt, const char *l_fmt, ...
+) {
+    p->had_error = true;
 
-    case DIAG_FATAL:
-        p->fatal_error = true; break;
+    char summary[FATAL_ERROR_MAX_CHAR_LENGTH];
+    snprintf(summary, FATAL_ERROR_MAX_CHAR_LENGTH,
+        COLOR_BOLD "parser: " COLOR_RESET "%s", s_fmt);
 
-    default: break;
-    }
+    va_list va;
+    va_start(va, l_fmt);
+    (void) diag_add(p->report, p->arena, DIAG_FATAL, span, summary, l_fmt, va);
+    va_end(va);
+}
 
-    (void) diag_followup(p->report, p->arena, kind, span, summary, label);
+/* Fatal error diagnostic w/o span. */
+static void parser_fatal_error_no_span(parser_t *restrict p, const char *s_fmt, ...) {
+    p->had_error = true;
+
+    char summary[FATAL_ERROR_MAX_CHAR_LENGTH];
+    snprintf(summary, FATAL_ERROR_MAX_CHAR_LENGTH,
+        COLOR_BOLD "parser: " COLOR_RESET "%s", s_fmt);
+
+    va_list va;
+    va_start(va, s_fmt);
+    (void) diag_add(p->report, p->arena, DIAG_FATAL, NULL, summary, NULL, va);
+    va_end(va);
 }
 
 // TODO: Remove this
 /* Add an error diagnostic. */
 static void error_at(parser_t *restrict p, token_t token, const char *fmt, ...) {
-    if(p->panic_mode) goto out;
-
-    diag_t d;
-    d.is_warning = false;
-    d.token = token;
-
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf(d.message, DIAG_MESSAGE_LENGTH, fmt, args);
-    va_end(args);
-
-    p->had_error = true;
-    buffer_add(&p->diags, &d);
-
-out:
-    return;
+    (void) (p, token, fmt);
 }
 
 /* Add an warning diagnostic. */
 static void warn_at(parser_t *restrict p, token_t token, const char *fmt, ...) {
-    if(p->panic_mode) goto out;
-
-    diag_t d;
-    d.is_warning = true;
-    d.token = token;
-
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf(d.message, DIAG_MESSAGE_LENGTH, fmt, args);
-    va_end(args);
-
-    buffer_add(&p->diags, &d);
-
-out:
-    return;
+    (void) (p, token, fmt);
 }
 
 /* Return token if matches, otherwise raise an error. */
-static token_t expect(
-    parser_t *restrict p,
-    token_type_t type,
-    const char *what
-) {
+static token_t expect(parser_t *restrict p, tk_t kind, const char *what) {
     token_t res;
-    if(check(p, type)) {
+    if(check(p, kind)) {
         res = advance(p);
         goto out;
     }
 
     /* Not what we expected. */
     res = peek(p);
-    error_at(p, res, "expected %s, got '%.*s'", what, res.length, res.start);
+    emit_diag(p, res, "expected %s, got '%.*s'", what, res.length, res.start);
 
 out:
     return res;
@@ -450,26 +428,6 @@ out:
 /* Enters panic mode, no errors are reported. */
 static void panic(parser_t *restrict p) {
     p->panic_mode = true;
-}
-
-/* Parser fatal error but in no specific token. */
-static void parser_fatal_error_wo_token(
-    parser_t *restrict p,
-    status_t status, const char *message
-) {
-    p->fatal_error = true;
-    p->fatal.status = status;
-    p->fatal.message = message;
-    p->fatal.where = foobar;
-}
-
-/* Parser fatal error. Message should not be heap allocated. */
-static void parser_fatal_error(
-    parser_t *restrict p,
-    status_t status, token_t where, const char *message
-) {
-    parser_fatal_error_wo_token(p, status, message);
-    p->fatal.where = where;
 }
 
 /* Synchronize until we hit given tokens. token_type_t buffer should be null
@@ -3337,41 +3295,14 @@ status_t parser_create(
     p->arena = arena;
     p->report = report;
 
-    res = BUFFER_CREATE(&p->token_kinds)
-
-    if(!STATUS_ISOK(res = BUFFER_CREATE(&p->tokens, token_t))) {
-        parser_fatal_error_wo_token(p, res, "could not create token buffer");
-        goto out;
-    }
-
-    /* Initialize diagnostic list. */
-    if(!STATUS_ISOK(res = BUFFER_CREATE(&p->diags, diag_t))) {
-        parser_fatal_error_wo_token(p, res,
-            "could not create diagnostic buffer");
-        goto out;
-    }
-
     /* Initialize scopes. */
-    if(!STATUS_ISOK(res = BUFFER_CREATE(&p->scopes, scope_t))) {
-        parser_fatal_error_wo_token(p, res, "could not create scope buffer");
+    res = BUFFER_CREATE(&p->scopes, scope_t);
+    if(!STATUS_ISOK(res)) {
+        p_diag_no_span(p, DIAG_FATAL, "parser: could not allocate buffer to "
+                                      "store scopes");
         goto out;
     }
 
-    /* Scan and store all the possible tokens. */
-    if(!STATUS_ISOK(res = lex_scan_tokens(lx, &p->tokens))) {
-        parser_fatal_error_wo_token(p, res, "failed to scan tokens");
-        goto out;
-    }
-
-    p->pos = 0;
-    p->panic_mode = false;
-    p->had_error = false;
-
-    /* No initial fatality. */
-    p->fatal_error = false;
-    p->fatal.status = STATUS_OK;
-    p->fatal.message = NULL;
-    p->fatal.where = foobar;
 
     /* Global scope. */
     res = scope_push(p);
@@ -3380,13 +3311,75 @@ out:
     return res;
 }
 
-/* Parse a Material C translation unit. Buffer is created and migrated. */
-status_t parse_mc_translation_unit(
-    parser_t *restrict p, buffer_t *restrict decls
+/* (Re)loads the parser with source tokens, error report buff and new scope
+   buffer. */
+status_t parser_reload(
+    parser_t *restrict p,
+    buffer_t *restrict report, const char *source
 ) {
     status_t res = STATUS_OK;
 
-    // TODO: Reset parser state before we parser a translation unit?
+    buffer_t tk_kind_buff;
+    res = BUFFER_CREATE(&tk_kind_buff, tk_t);
+    if(!STATUS_ISOK(res)) {
+        p_diag_no_span(p, DIAG_FATAL, "parser: could not allocate buffer to "
+                                      "store token kinds");
+        goto out;
+    }
+
+    buffer_t tk_rest_buff;
+    res = BUFFER_CREATE(&tk_rest_buff, token_rest_t);
+    if(!STATUS_ISOK(res)) {
+        p_diag_no_span(p, DIAG_FATAL, "parser: could not allocate buffer to "
+                                      "store token information");
+        goto out;
+    }
+
+    buffer_t lex_report_buff;
+    res = BUFFER_CREATE(&lex_report_buff, diag_t);
+    if(!STATUS_ISOK(res)) {
+        p_diag_no_span(p, DIAG_FATAL, "parser: could not allocate buffer for "
+                                      "lexical analysis report");
+        goto out;
+    }
+
+    lex_t lex;
+    res = lex_create(&lex, &lex_report_buff, arena, src);
+    if(!STATUS_ISOK(res)) {
+        p_diag_no_span(p, DIAG_FATAL, "parser: could not initiate lexical "
+                                      "analysis");
+        goto out;
+    }
+
+    /* Now scan all the possible tokens. */
+    res = lex_scan_tokens(&lex, &tk_kind_buff, &tk_rest_buff);
+    if(!STATUS_ISOK(res)) {
+        p_diag_no_span(p, DIAG_FATAL, "parser: could not scan tokens from "
+                                      "lexical analyzer");
+        goto out;
+    }
+
+    /* Extract buffers and store raw pointers, as a lot of buffers are freeze
+       at this point. */
+    size_t count = 0;
+    p->tk_kinds = (tk_t *) buffer_retrieve(&tk_kind_buff, &count);
+    p->count = (int) count;
+
+    p->tk_rest = (token_rest_t *) buffer_retrieve(&tk_rest_buff, NULL);
+    p->lex_report = (diag_t *) buffer_retrieve(&lex_report_buff, NULL);
+
+res:
+    return res;
+}
+
+/* Parse a Material C translation unit. Buffer is created and migrated. */
+status_t parse_mc_translation_unit(
+    parser_t *restrict p,
+    buffer_t *restrict decls, buffer_t *restrict span
+) {
+    status_t res = STATUS_OK;
+
+    // TODO: Reset parser state before we parser a translation unit? Prolly yes
 
     /* Initialize the buffer. */
     if(!STATUS_ISOK(res = BUFFER_CREATE(decls, decl_t))) {
@@ -3430,8 +3423,10 @@ bool parser_everything_aight(parser_t *restrict p) {
 /* Destroy parser. */
 void parser_release(parser_t *restrict p) {
     if(p != NULL) {
-        buffer_release(&p->tokens);
-        buffer_release(&p->diags);
+        /* Free tokens and diagnostic reports. */
+        free(&p->tk_kinds);
+        free(&p->tk_rest);
+        free(&p->lex_report);
 
         /* Release all scopes. */
         while(scope_pop(p));

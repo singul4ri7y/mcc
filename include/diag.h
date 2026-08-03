@@ -4,8 +4,13 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include "mcc.h"
 #include "utils/buffer.h"
+
+/* Max length allowed for diagnostic summary and label. */
+#define DIAG_SUMMARY_MAX_LENGTH    128
+#define DIAG_LABEL_MAX_LENGTH      64
 
 /* Terminal colors for niceties. */
 #define COLOR_HELP     "\x1b[1;32m"  /* green */
@@ -44,20 +49,25 @@ typedef struct diag {
     span_t *span;
 } diag_t;
 
-/* Create and add diagnostic to report buffer. */
+/* Create and add diagnostic to report buffer. Formatting used in both summary
+   and label using the same variable argument list. */
 status_t diag_add(
     buffer_t *restrict report, arena_t *restrict arena,
     diag_kind_t kind,
     span_t *restrict span,
-    const char *summary, const char *label
+    const char *s_fmt, const char *l_fmt,
+    va_list va
 );
 
-/* Create and add a followup diagnostic to latest diagnostic in report. */
+/* Create and add a followup diagnostic to latest diagnostic in report.
+   Formatting used in both summary and label and shares the same variable
+   argument list. */
 status_t diag_followup(
     buffer_t *restrict report, arena_t *restrict arena,
     diag_kind_t kind,
     span_t *restrict span,
-    const char *summary, const char *label
+    const char *s_fmt, const char *l_fmt,
+    va_list va
 );
 
 /* Renders diagnostics. Returns true in case of errors. */
