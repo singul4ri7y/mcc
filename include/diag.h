@@ -25,8 +25,7 @@ typedef enum diag_kind {
     DIAG_HELP,
     DIAG_NOTE,
     DIAG_WARN,
-    DIAG_ERR,
-    DIAG_FATAL
+    DIAG_ERR
 } diag_kind_t;
 
 /* Location information and span. */

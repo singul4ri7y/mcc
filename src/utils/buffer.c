@@ -166,6 +166,15 @@ out:
     return;
 }
 
+/* Resets the buffer. */
+void buffer_reset(buffer_t *restrict buff) {
+    if(buff == NULL) goto out;
+    buff->count = 0;
+
+out:
+    return;
+}
+
 /* Migrate buffer to an arena and use arena allocations afterwards. */
 status_t buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena) {
     status_t res = STATUS_OK;

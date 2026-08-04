@@ -37,7 +37,8 @@ if(MSVC)
         /Zc:preprocessor)
 else()
     add_compile_options(-pedantic -mavx2 -Wall -Wextra
-        -Wformat-security -Wundef -Wuninitialized -Wunused)
+        -Wformat-security -Wundef -Wuninitialized -Wunused
+        -fmacro-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=)
 endif()
 
 # Detect platform type

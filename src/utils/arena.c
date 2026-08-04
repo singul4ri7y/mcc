@@ -251,7 +251,7 @@ char *arena_strndup(arena_t *restrict arena, const char *s, size_t n) {
     if(arena == NULL) goto out;
     if(n == 0) goto out;
 
-    res = (char *) arena_malloc(arena, n + 1, 1);
+    res = (char *) arena_malloc(arena, n + 1, 8);
     if(res == NULL) goto out;
     memcpy(res, s, n);
     /* Add terminating char. */

@@ -108,15 +108,13 @@ static const char *colors[] = {
     [DIAG_HELP]  = COLOR_HELP,
     [DIAG_NOTE]  = COLOR_NOTE,
     [DIAG_WARN]  = COLOR_WARN,
-    [DIAG_ERR]   = COLOR_ERR,
-    [DIAG_FATAL] = COLOR_ERR
+    [DIAG_ERR]   = COLOR_ERR
 };
 static const char *kind_msgs[] = {
     [DIAG_HELP]  = "help",
     [DIAG_NOTE]  = "note",
     [DIAG_WARN]  = "warning",
-    [DIAG_ERR]   = "error",
-    [DIAG_FATAL] = "fatal error"
+    [DIAG_ERR]   = "error"
 };
 /* Renders a single diagnostic. */
 static void diag_render(
@@ -248,8 +246,8 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
     bool res = false;
     if(report->count == 0) goto end;
 
-    int fatals, errors, warnings, notes;
-    fatals = errors = warnings = notes = 0;
+    int errors, warnings, notes;
+    errors = warnings = notes = 0;
 
     /* Print file location. */
     fprintf(stderr, COLOR_BOLD "%s:\n" COLOR_RESET, src->name_and_content);
@@ -274,9 +272,6 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
             case DIAG_ERR:
                 errors++; break;
 
-            case DIAG_FATAL:
-                fatals++; break;
-
             default: break;
             }
 
@@ -293,10 +288,8 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
 
     fprintf(stderr, COLOR_BOLD "Generated ");
     bool had_previous_stat = false;
-    if(errors > 0 || fatals > 0) {
-        int total_errors = errors + fatals;
-        fprintf(stderr, "%d error%s with %d fatal%s", total_errors,
-            total_errors > 1 ? "s" : "", fatals, fatals > 1 ? "s" : "");
+    if(errors > 0) {
+        fprintf(stderr, "%d error%s", errors, errors > 1 ? "s" : "");
         had_previous_stat = true;
     }
     if(warnings > 0) {
@@ -310,8 +303,8 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
     }
     fprintf(stderr, COLOR_RESET "\n");
 
-    res = errors > 0 || fatals > 0;
-    if(res) {  /* quote time! */
+    res = errors > 0;
+    if(res) {  /* wisdom time! */
         fprintf(stderr, "\n%s  " COLOR_BOLD "\"%s\"\n" COLOR_RESET, UTF8_EMDASH,
             fetch_wisdom());
     }

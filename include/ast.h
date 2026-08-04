@@ -11,13 +11,14 @@
    Links/pointers were used in cases where we have either a list or incomplete
    types. */
 /* The only exception is the expression structure `expr_t` to reduce
-   suffering during pratt parsing. And also `span_t` as keeping multiple spans
-   which are only used while emitting diagnostics are waste of memory. */
+   suffering during pratt parsing. */
 
 /* Forward declaration. */
 typedef struct direct_declarator direct_declarator_t;
 typedef struct stmt stmt_t;
 typedef struct expr expr_t;
+
+// TODO: Switch structures to DOD and optimize.
 
 /* ---- NODE & DECLARATIONS ---- */
 
@@ -30,7 +31,7 @@ typedef enum node_kind {
 
 /* Represents a single AST node. */
 typedef struct node {
-    span_t span;
+    int span;
     node_kind_t kind;
 } node_t;
 
@@ -49,17 +50,17 @@ typedef enum designator_kind {
 /* Represents { .x = 10 } or { [0] = 69 } */
 typedef struct designator {
     designator_kind_t kind;
-    span_t span;
+    int span;
     struct designator *next;  /* Reveresed linked list */
     union {
-        token_t field;
+        const char *field;
         expr_t *index;
     } as;
 } designator_t;
 
 typedef struct initializer {
     initializer_kind_t kind;
-    span_t span;
+    int span;
     union {
         expr_t *expr;
         buffer_t items;
@@ -67,7 +68,7 @@ typedef struct initializer {
 } initializer_t;
 
 typedef struct init_item {
-    span_t span;
+    int span;
     designator_t *designation;
     initializer_t init;
 } init_item_t;
@@ -122,7 +123,7 @@ typedef enum tag_kind {
 } tag_kind_t;
 
 typedef struct tag_spec {
-    span_t span;
+    int span;
     tag_kind_t kind;
     unsigned int has_name : 1;
     unsigned int complete : 1;  /* true means not 'struct Foo bar;' */
@@ -132,7 +133,7 @@ typedef struct tag_spec {
 
 /* Declaration specifier. */
 typedef struct decl_spec {
-    span_t span;
+    int span;
     storage_class_t storage;
     type_quals_t type_quals;
     func_spec_t func_spec;
@@ -144,7 +145,7 @@ typedef struct decl_spec {
 /* Represents a pointer or a series of pointers as linked list. */
 typedef struct pointer {
     struct pointer *next;
-    span_t span;
+    int span;
     type_quals_t quals;
 } pointer_t;
 
@@ -158,7 +159,7 @@ typedef enum direct_declarator_kind {
 } direct_declarator_kind_t;
 
 typedef struct declarator {
-    span_t span;
+    int span;
     pointer_t *ptr;
     direct_declarator_t *dd;
 } declarator_t;
@@ -166,11 +167,11 @@ typedef struct declarator {
 /* Direct declarator (declarator part excluding the pointer). */
 struct direct_declarator {
     direct_declarator_kind_t kind;
-    span_t span;
+    int span;
     /* For chaining direct declarators, e.g. int a[10][20] has multiple dd. */
     direct_declarator_t *base;
     union {
-        token_t ident;
+        const char *ident;
         declarator_t paren;
         struct {
             type_quals_t quals;
@@ -194,7 +195,7 @@ typedef enum parameter_kind {
 
 typedef struct parameter {
     parameter_kind_t kind;
-    span_t span;
+    int span;
     decl_spec_t decl_spec;
     declarator_t declarator;
     token_t name;  /* for K&R definition. */
@@ -202,14 +203,14 @@ typedef struct parameter {
 
 /* A single enumeration item. */
 typedef struct enum_item {
-    span_t span;
+    int span;
     token_t name;
     expr_t *value;
 } enum_item_t;
 
 /* A single struct/union field. */
 typedef struct struct_union_field {
-    span_t span;
+    int span;
     decl_spec_t spec;
     declarator_t declarator;
     expr_t *bit_width;  /* constant expression */
@@ -217,7 +218,7 @@ typedef struct struct_union_field {
 
 /* Initialized declarator, aka declarator = expression. */
 typedef struct init_declarator {
-    span_t span;
+    int span;
     declarator_t declarator;
     initializer_t init;
 } init_declarator_t;
@@ -310,7 +311,7 @@ typedef struct block_item {
 /* ---- EXPRESSIONS ---- */
 
 typedef struct type_name {
-    span_t span;
+    int span;
     decl_spec_t spec;
     declarator_t abstract_declarator;
 } type_name_t;
@@ -342,8 +343,8 @@ typedef enum string_ch_prefix {
 
 /* Literally a literal. */
 typedef struct literal {
+    int span;
     literal_kind_t kind;
-    span_t span;
 
     union {
         struct {
@@ -362,7 +363,7 @@ typedef struct literal {
 
         struct {
             uint32_t value;
-            string_ch_prefix_t prefix;
+            unsigned prefix : 8;
             unsigned multi : 1;
             unsigned malformed : 1;
         } ch;
@@ -451,7 +452,7 @@ struct expr {
     expr_kind_t kind;
 
     union {
-        token_t ident;
+        const char *ident;
         expr_t *inner;
         literal_t literal;
 
