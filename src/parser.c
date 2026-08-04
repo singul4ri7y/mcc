@@ -357,17 +357,31 @@ static inline bool ident_equal(const char *a, const char *b, int length) {
 
 /* Add diagnostics at some token position. Both summary and label strings are
    formatted and uses the same variable argument list. */
-static inline void parser_diag(
+static inline void parser_diag_span(
     parser_t *restrict p,
     diag_kind_t kind, span_t *restrict span,
     const char *s_fmt, const char *l_fmt, ...
 ) {
-    p->had_error   = (kind == DIAG_ERR);
-    p->panic_mode  = (kind == DIAG_ERR);
+    p->had_error = (kind == DIAG_ERR);
 
     va_list va;
     va_start(va, l_fmt);
     (void) diag_add(p->report, p->arena, kind, span, s_fmt, l_fmt, va);
+    va_end(va);
+}
+
+static inline void parser_diag(
+    parser_t *restrict p, int tk, const char *fmt, ...
+) {
+    p->had_error = true;
+
+    va_list va;
+    va_start(va, fmt);
+    parser_diag_span(
+        p, DIAG_ERR,
+        BUFFER_GET(p->spans, span_t, span_from(p, tk)),
+        fmt, fmt, va
+    );
     va_end(va);
 }
 
@@ -376,8 +390,7 @@ static inline void parser_diag_tk(
     diag_kind_t kind, int tk,
     const char *s_fmt, const char *l_fmt, ...
 ) {
-    p->had_error   = (kind == DIAG_ERR);
-    p->panic_mode  = (kind == DIAG_ERR);
+    p->had_error = (kind == DIAG_ERR);
 
     span_t *span = BUFFER_GET(p->spans, span_t, span_from(p, tk));
 
@@ -393,8 +406,7 @@ static inline void parser_diag_followup(
     diag_kind_t kind, span_t *restrict span,
     const char *s_fmt, const char *l_fmt, ...
 ) {
-    p->had_error   = (kind == DIAG_ERR);
-    p->panic_mode  = (kind == DIAG_ERR);
+    p->had_error = (kind == DIAG_ERR);
 
     va_list va;
     va_start(va, l_fmt);
@@ -1241,8 +1253,8 @@ static expr_t *p_lit_num(parser_t *restrict p) {
         }
 
         if(suffix_match == false) {
-            error_at(p, num, "invalid number suffix '%.*s'", suffix_length,
-                src_suff);
+            parser_diag_tk(p, DIAG_ERR, num, "invalid number suffix '%.*s'",
+                "expected a valid suffix here", suffix_length, src_suff);
             panic(p);
         }
     }
@@ -1259,8 +1271,10 @@ static expr_t *p_lit_num(parser_t *restrict p) {
         if(base == BASE_HEX) {
             if(ch == '.') {
                 if(got_dot) {
-                    error_at(p, num, "too many decimal points '.' in a single "
-                                     "hexadecimal floating-point constant");
+                    parser_diag_tk(p, DIAG_ERR, num,
+                        "too many decimal points '.' in a single "
+                        "hexadecimal floating-point constant",
+                        "expected a single decimal point here");
                     panic(p);
                     goto end;
                 }
@@ -1269,8 +1283,10 @@ static expr_t *p_lit_num(parser_t *restrict p) {
             }
             else if(ch == 'p' || ch == 'P') {
                 if(got_exp) {
-                    error_at(p, num, "too many exponents 'p' or 'P' in a single "
-                                     "hexadecimal floating-point constant");
+                    parser_diag_tk(p, DIAG_ERR, num, 
+                        "too many exponents 'p' or 'P' in a single hexadecimal "
+                        "floating-point constant",
+                        "expected a single exponent here");
                     panic(p);
                     goto end;
                 }
@@ -1278,16 +1294,17 @@ static expr_t *p_lit_num(parser_t *restrict p) {
                 got_exp = true;
             }
             else if(ch == 'e' || ch == 'E') {
-                error_at(p, num, "invalid exponent '%c' in hexadecimal "
-                                 "floating-point constant, did you mean to use "
-                                 "'%c' instead?", ch, ch == 'e' ? 'p' : 'P');
+                parser_diag_tk(p, DIAG_ERR, num,
+                    "invalid exponent '%c' in hexadecimal "
+                    "floating-point constant, did you mean to use "
+                    "'%c' instead?", ch, ch == 'e' ? 'p' : 'P');
                 panic(p);
                 goto end;
             }
             /* Check if the digit is valid. */
             else if(is_hex(ch)) digits_after_exp += got_exp;
             else {
-                error_at(p, num,
+                parser_diag_tk(p, DIAG_ERR, num,
                     "invalid digit '%c' in hexadecimal constant", ch);
                 panic(p);
                 goto end;
@@ -1296,7 +1313,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
         else if(base == BASE_DECIMAL) {
             if(ch == '.') {
                 if(got_dot) {
-                    error_at(p, num, "too many decimal points '.' in a single "
+                    parser_diag_tk(p, DIAG_ERR, num, "too many decimal points '.' in a single "
                                      "floating-point constant");
                     panic(p);
                     goto end;
@@ -1306,7 +1323,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
             }
             else if(ch == 'e' && ch == 'E') {
                 if(got_exp) {
-                    error_at(p, num, "too many exponents 'e' or 'E' in a single "
+                    parser_diag_tk(p, DIAG_ERR, num, "too many exponents 'e' or 'E' in a single "
                                      "floating-point constant");
                     panic(p);
                     goto end;
@@ -1315,7 +1332,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
                 got_exp = true;
             }
             else if(ch == 'p' || ch == 'P') {
-                error_at(p, num, "invalid exponent '%c' in floating-point "
+                parser_diag_tk(p, DIAG_ERR, num, "invalid exponent '%c' in floating-point "
                                  "constant, did you mean to use '%c' instead?",
                     ch, ch == 'p' ? 'e' : 'E');
                 panic(p);
@@ -1323,19 +1340,19 @@ static expr_t *p_lit_num(parser_t *restrict p) {
             }
             else if(ch >= '0' && ch <= '9') digits_after_exp += got_exp;
             else {
-                error_at(p, num, "invalid digit '%c' in constant", ch);
+                parser_diag_tk(p, DIAG_ERR, num, "invalid digit '%c' in constant", ch);
                 panic(p);
                 goto end;
             }
         }
         else if(base == BASE_OCTAL) {
             if(ch == '.' || ch == 'p' || ch == 'P' || ch == 'e' || ch == 'E') {
-                error_at(p, num, "octals can only be integers");
+                parser_diag_tk(p, DIAG_ERR, num, "octals can only be integers");
                 panic(p);
                 goto end;
             }
             else if(!is_oct(ch)) {
-                error_at(p, num, "invalid digit '%c' in octal constant", ch);
+                parser_diag_tk(p, DIAG_ERR, num, "invalid digit '%c' in octal constant", ch);
                 panic(p);
                 goto end;
             }
@@ -1343,12 +1360,12 @@ static expr_t *p_lit_num(parser_t *restrict p) {
         /* Binary constant. */
         else {
             if(ch == '.' || ch == 'p' || ch == 'P' || ch == 'e' || ch == 'E') {
-                error_at(p, num, "binary constants should only be integers");
+                parser_diag_tk(p, DIAG_ERR, num, "binary constants should only be integers");
                 panic(p);
                 goto end;
             }
             else if(ch < '0' || ch > '1') {
-                error_at(p, num, "invalid digit '%c' in binary constant", ch);
+                parser_diag_tk(p, DIAG_ERR, num, "invalid digit '%c' in binary constant", ch);
                 panic(p);
                 goto end;
             }
@@ -1356,7 +1373,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
 
         /* Adjacent separator. */
         if(ch == '\'' && i - 1 >= 0 && src[i - 1] == '\'') {
-            error_at(p, num, "got adjacent digit separators ''");
+            parser_diag_tk(p, DIAG_ERR, num, "got adjacent digit separators ''");
             panic(p);
             goto end;
         }
@@ -1364,14 +1381,14 @@ static expr_t *p_lit_num(parser_t *restrict p) {
 
     if(got_exp && digits_after_exp == 0) {
         ch = base == BASE_HEX ? 'p' : 'e';
-        error_at(p, num, "at least a single digit should follow '%c' or '%c' "
+        parser_diag_tk(p, DIAG_ERR, num, "at least a single digit should follow '%c' or '%c' "
                          "exponent", ch, ch ^ ' ');
         panic(p);
         goto end;
     }
 
     if(base == BASE_HEX && got_dot && !got_exp) {
-        error_at(p, num,
+        parser_diag_tk(p, DIAG_ERR, num,
             "hexadecimal floating-point constant mandates exponent");
         panic(p);
         goto end;
@@ -1388,7 +1405,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
         else if(ch == 'l' || ch == 'L')
             suffix = FLOAT_SUFFIX_L;
         else {
-            error_at(p, num,
+            parser_diag_tk(p, DIAG_ERR, num,
                 "invalid suffix '%.*s' for floating-point constant",
                 suffix_length, src + length - suffix_length);
             panic(p);
@@ -1408,7 +1425,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
         }
 
         if(endptr != src + length - suffix_length) {
-            error_at(p, num, "malformed floating-point constant");
+            parser_diag_tk(p, DIAG_ERR, num, "malformed floating-point constant");
             panic(p);
             goto end;
         }
