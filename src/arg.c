@@ -31,6 +31,10 @@ static int cb_out(
     int i, int argc, char *argv[],
     compile_ctx_t *restrict cctx
 );
+static int cb_ast(
+    int i, int argc, char *argv[],
+    compile_ctx_t *restrict cctx
+);
 
 
 /* Argument errors. */
@@ -48,7 +52,8 @@ static void arg_err(const char *fmt, ...) {
 // TODO: Maybe use hashmap in the future.
 static opt_t opts[] = {
     { "--help\0-h\0\0",          "Display this information", cb_help },
-    { "--output\0-o\0[file]\0",  "Set output file", cb_out }
+    { "--output\0-o\0[file]\0",  "Set output file", cb_out },
+    { "--ast\0-a\0\0",           "Generate and print AST and exit", cb_ast }
 };
 static int nopts = (int) sizeof(opts) / sizeof(opt_t);
 
@@ -170,4 +175,16 @@ static int cb_out(
 
 end:
     return res;
+}
+
+/* --ast, -a */
+static int cb_ast(
+    int i, int argc, char *argv[],
+    compile_ctx_t *restrict cctx
+) {
+    (void) argc;
+    (void) argv;
+
+    cctx->flags.stage = STAGE_AST;
+    return i + 1;
 }

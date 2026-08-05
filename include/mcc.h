@@ -18,11 +18,11 @@ typedef enum std {
 } std_t;
 
 typedef enum stage {
-    STAGE_PREPROCESS = 1 << 0,  /* --preprocess, -p */
-    STATGE_AST       = 1 << 1,  /* --ast, -a -> print ast */
-    STAGE_IR         = 1 << 2,  /* --ir, -i */
-    STAGE_COMPILE    = 1 << 3,  /* --compile, -c */
-    STAGE_LINK       = 1 << 4   /* default */
+    STAGE_PREPROCESS,  /* --preprocess, -p */
+    STAGE_AST,         /* --ast, -a -> print ast */
+    STAGE_IR,          /* --ir, -i */
+    STAGE_COMPILE,     /* --compile, -c */
+    STAGE_LINK         /* default */
 } stage_t;
 
 typedef struct compile_ctx {

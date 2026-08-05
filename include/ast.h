@@ -1,8 +1,7 @@
 #ifndef MCC_AST_H
 #define MCC_AST_H
 
-#include "lex.h"
-#include "diag.h"
+#include "utils/buffer.h"
 
 /* The target is to keep the structures as closely tied as possible. Hence,
    the use of pointer to a structure is very scarce in most of the structures
@@ -127,7 +126,7 @@ typedef struct tag_spec {
     tag_kind_t kind;
     unsigned int has_name : 1;
     unsigned int complete : 1;  /* true means not 'struct Foo bar;' */
-    token_t name;
+    const char *name;
     buffer_t items;
 } tag_spec_t;
 
@@ -139,7 +138,7 @@ typedef struct decl_spec {
     func_spec_t func_spec;
     types_t types;
     tag_spec_t tag_spec;
-    token_t tdef_name;  /* type name if the decl is a typedef. */
+    const char *tdef_name;  /* type name if the decl is a typedef. */
 } decl_spec_t;
 
 /* Represents a pointer or a series of pointers as linked list. */
@@ -198,13 +197,13 @@ typedef struct parameter {
     int span;
     decl_spec_t decl_spec;
     declarator_t declarator;
-    token_t name;  /* for K&R definition. */
+    const char *name;  /* for K&R definition. */
 } parameter_t;
 
 /* A single enumeration item. */
 typedef struct enum_item {
     int span;
-    token_t name;
+    const char *name;
     expr_t *value;
 } enum_item_t;
 
@@ -279,7 +278,7 @@ struct stmt {
         expr_t *expr;
         struct { expr_t *cond; stmt_t *then; stmt_t *else_then; } if_stmt;
         struct { expr_t *cond; stmt_t *on; } switch_stmt;
-        struct { token_t name; stmt_t *stmt; } label;
+        struct { const char *name; stmt_t *stmt; } label;
         struct { expr_t *expr; stmt_t *stmt; } case_stmt;
         struct { expr_t *cond; stmt_t *loop; } while_stmt;
         struct { stmt_t *loop; expr_t *cond; } do_while;
@@ -290,7 +289,7 @@ struct stmt {
             expr_t *step;
             stmt_t *loop;
         } for_stmt;
-        struct { token_t label; } goto_stmt;
+        struct { const char *label; } goto_stmt;
         struct { expr_t *expr; } return_stmt;
     } as;
 };
@@ -434,7 +433,7 @@ typedef enum binary_kind {
 
 typedef enum assign_kind {
     ASSIGN_KIND_NONE,
-    ASSIGN_KIND_ASGN,  /* Just = */
+    ASSIGN_KIND_ASGN,  /* Just '=' */
     ASSIGN_KIND_ADD,
     ASSIGN_KIND_SUB,
     ASSIGN_KIND_MUL,
@@ -466,12 +465,16 @@ struct expr {
         /* Infix. */
         struct { expr_t *callee; buffer_t args; } call;
         struct { expr_t *buffer; expr_t *idx; } index;
-        struct { expr_t *obj; token_t field; unsigned int arrow: 1; } member;
+        struct { expr_t *obj; const char *field; unsigned int arrow: 1; } member;
         struct { expr_t *lhs; expr_t *rhs; } comma;
         struct { expr_t *cond; expr_t *then; expr_t *otherwise; } conditional;
         struct { binary_kind_t kind; expr_t *lhs; expr_t *rhs; } binary;
         struct { assign_kind_t kind; expr_t *lhs; expr_t *rhs; } assign;
     } as;
 };
+
+
+/* Prints an entire translation unit AST. */
+void ast_dump_mc_translation_unit(buffer_t *restrict decls);
 
 #endif  // MCC_AST_H

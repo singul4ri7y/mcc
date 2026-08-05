@@ -4,8 +4,12 @@
 #include <stdarg.h>
 #include <errno.h>
 #include "mcc.h"
+#include "ast.h"
 #include "diag.h"
+#include "status.h"
+#include "utils/arena.h"
 #include "utils/buffer.h"
+#include "parser.h"
 
 
 #ifdef _WIN32
@@ -58,7 +62,7 @@ ok:
 }
 
 /* Prepares a single source file and src_t structure. */
-static void prepare_c_src(
+static void prepare_src(
     src_t *restrict src, arena_t *restrict arena,
     const char *filepath
 ) {
@@ -103,38 +107,74 @@ ok:
 
 /* Driver code to orchestrate the compilation. */
 status_t driver(compile_ctx_t *restrict cctx) {
+    status_t res = STATUS_OK;
+
+    /* Arena is one of the most important piece of this software. */
     arena_t arena;
-    arena_create(&arena, 0);
+    if(!STATUS_ISOK(arena_create(&arena, ARENA_DEFAULT_REGION_SIZE)))
+        death_completes_life("failed to create arena, abort.");
 
-    src_t src;
-    prepare_c_src(&src, &arena, cctx->srcs);
-
+    /* Buffer to store all the diagnostics. */
     buffer_t report;
-    BUFFER_CREATE(&report, diag_t);
+    if(!STATUS_ISOK(BUFFER_CREATE(&report, diag_t))) {
+        death_completes_life("failed to create report buffer to store "
+                             "diagnostcs, abort.");
+    }
 
-    span_t span;
-    memset(&span, 0, sizeof(span));
-    span.start.row = 2;
-    span.start.col = 30;
-    span.start.length = 21;
-    span.end.row = 4;
-    span.end.col = 1;
-    span.end.length = 1;
+    buffer_t decls;
+    if(!STATUS_ISOK(BUFFER_CREATE(&decls, decl_t))) {
+        death_completes_life("failed to create external declaration buffer, "
+                             "abort.");
+    }
 
-    diag_add(&report, &arena, DIAG_ERR, &span, "some error happened, required 'something'", "'something' here");
+    buffer_t spans;
+    if(!STATUS_ISOK(BUFFER_CREATE(&spans, span_t)))
+        death_completes_life("failed to create buffer to store spans, abort.");
 
-    span_t followup_span;
-    followup_span.start = (src_loc_t) { .row = 1, .col = 16, .length = 1 };
-    followup_span.end = (src_loc_t) { .row = 1, .col = 16, .length = 1 };
+    parser_t parser;
+    if(!STATUS_ISOK(parser_create(&parser, &arena)))
+        death_completes_life("failed to create parser, abort.");
 
-    diag_followup(&report, &arena, DIAG_NOTE, &followup_span, "some stuff happened, be noted", "notice here");
-    diag_followup(&report, &arena, DIAG_HELP, NULL, "some very unuseful help", NULL);
+    /* Main compilation loop. */
+    const char *source_file = cctx->srcs;
+    src_t src = { 0 };
+    for(int i = 0; i < cctx->nsrcs; i++) {
+        /* Reset states. */
+        arena_reset(&arena);
+        buffer_reset(&report);
+        buffer_reset(&decls);
+        buffer_reset(&spans);
 
-    diag_dump(&report, &src);
+        // TODO: Support for other source files and stage recognition from
+        // source.
+        prepare_src(&src, &arena, source_file);
 
+        // TODO: Add preprocessor stage here.
+
+        const char *src_content = src.name_and_content +
+            strlen(src.name_and_content) + 1;
+        /* Parser reload/reset happens here. */
+        res = parse_mc_translation_unit(&parser, &report, &decls, &spans,
+            src_content);
+        if(res == STATUS_PARSERR) {
+            (void) diag_dump(&report, &src);
+            goto end;
+        }
+
+        /* If compiler generates warnings and/or notes, it's still a successful
+           compilation. So, dump reports if there is any. */
+        if(report.count != 0) diag_dump(&report, &src);
+        source_file += strlen(source_file) + 1;
+    }
+
+end:
     arena_release(&arena);
+    buffer_release(&report);
+    buffer_release(&decls);
+    buffer_release(&spans);
+    parser_release(&parser);
 
-    return STATUS_OK;
+    return res;
 }
 
 /* Die after last words :(. */
@@ -168,8 +208,8 @@ status_t compile_ctx_create(compile_ctx_t *restrict cctx) {
 
     memset(cctx, 0, sizeof(*cctx));
     cctx->flags.std = STD_C99;
-    /* By default perform every stage, except printing AST and outputing IR. */
-    cctx->flags.stage = STAGE_PREPROCESS | STAGE_COMPILE | STAGE_LINK;
+    /* By default go all the way upto linking stage. */
+    cctx->flags.stage = STAGE_LINK;
 
 out:
     return res;

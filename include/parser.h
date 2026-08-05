@@ -4,7 +4,6 @@
 #include <stdbool.h>
 #include "utils/buffer.h"
 #include "lex.h"
-#include "ast.h"
 
 
 typedef struct parser {
@@ -23,10 +22,7 @@ typedef struct parser {
 
 
 /* Initialize/create the parser. */
-status_t parser_create(
-    parser_t *restrict p, arena_t *restrict arena,
-    const char *src
-);
+status_t parser_create(parser_t *restrict p, arena_t *restrict arena);
 
 /* (Re)loads the parser with source tokens, error report buff and new scope
    buffer. */

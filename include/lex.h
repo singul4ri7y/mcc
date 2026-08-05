@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "utils/buffer.h"
+#include "diag.h"
 
 enum token_type {
     /* Parentheses and braces. */

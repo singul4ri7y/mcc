@@ -166,13 +166,13 @@ static status_t diag_create(
 
     char summary[DIAG_SUMMARY_MAX_LENGTH], label[DIAG_LABEL_MAX_LENGTH];
     vsnprintf(summary, DIAG_SUMMARY_MAX_LENGTH, s_fmt, va);
-    if(label != NULL)
+    if(l_fmt != NULL)
         vsnprintf(label, DIAG_LABEL_MAX_LENGTH, l_fmt, va);
     else label[0] = '\0';
 
     size_t summary_length = strlen(summary);
     size_t total_length = 1 + summary_length + 2;
-    if(label != NULL) total_length += strlen(label);
+    if(l_fmt != NULL) total_length += strlen(label);
 
     char *data = arena_malloc(arena, total_length, 8);
     if(data == NULL) { res = STATUS_NOMEM; goto end; }
@@ -286,7 +286,7 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
         }
     }
 
-    fprintf(stderr, COLOR_BOLD "Generated ");
+    fprintf(stderr, COLOR_BOLD "Compiler generated ");
     bool had_previous_stat = false;
     if(errors > 0) {
         fprintf(stderr, "%d error%s", errors, errors > 1 ? "s" : "");
@@ -301,7 +301,7 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
         if(had_previous_stat) fprintf(stderr, ", ");
         fprintf(stderr, "%d note%s", notes, notes > 1 ? "s" : "");
     }
-    fprintf(stderr, COLOR_RESET "\n");
+    fprintf(stderr, COLOR_RESET ".\n");
 
     res = errors > 0;
     if(res) {  /* wisdom time! */
