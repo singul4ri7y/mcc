@@ -67,6 +67,7 @@ arg_status_t parse_args(int argc, char *argv[], compile_ctx_t *restrict cctx) {
     if(!STATUS_ISOK(BUFFER_CREATE(&src_files, char))) goto ahh_shit;
 
     int i = 1;
+    int srcs = 0;
     while(i < argc) {
         const char *argument = argv[i];
         int arg_len = (int) strlen(argument);
@@ -109,13 +110,13 @@ arg_status_t parse_args(int argc, char *argv[], compile_ctx_t *restrict cctx) {
         /* Add termination character '\0'. */
         char tc = '\0';
         if(!STATUS_ISOK(buffer_add(&src_files, &tc))) goto ahh_shit;
+        srcs++;
 
         i++;
     }
 
-    size_t count;
-    cctx->srcs  = buffer_retrieve(&src_files, &count);
-    cctx->nsrcs = (uint16_t) count;
+    cctx->srcs  = buffer_retrieve(&src_files, NULL);
+    cctx->nsrcs = (uint16_t) srcs;
     goto ok;
 
 ahh_shit:

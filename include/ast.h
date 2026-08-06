@@ -2,6 +2,7 @@
 #define MCC_AST_H
 
 #include "utils/buffer.h"
+#include <stdint.h>
 
 /* The target is to keep the structures as closely tied as possible. Hence,
    the use of pointer to a structure is very scarce in most of the structures
@@ -13,16 +14,18 @@
    suffering during pratt parsing. */
 
 /* Forward declaration. */
+typedef struct parameter parameter_t;
 typedef struct direct_declarator direct_declarator_t;
+typedef struct init_item init_item_t;
 typedef struct stmt stmt_t;
 typedef struct expr expr_t;
 
-// TODO: Switch structures to DOD and optimize.
 
 /* ---- NODE & DECLARATIONS ---- */
 
 /* AST node kind. */
 typedef enum node_kind {
+    NODE_KIND_NONE,  /* invalid */
     NODE_KIND_EXPR,  /* expressions */
     NODE_KIND_STMT,  /* statements */
     NODE_KIND_DECL   /* declarations */
@@ -58,19 +61,21 @@ typedef struct designator {
 } designator_t;
 
 typedef struct initializer {
-    initializer_kind_t kind;
-    int span;
+    unsigned int span : 30;
+    unsigned int kind : 2;
+    unsigned int nitems;  /* should have been inside union, using waste space */
+
     union {
         expr_t *expr;
-        buffer_t items;
+        init_item_t *items;
     } as;
 } initializer_t;
 
-typedef struct init_item {
+struct init_item {
     int span;
     designator_t *designation;
     initializer_t init;
-} init_item_t;
+};
 
 /* Storage class type. */
 typedef enum storage_class {
@@ -114,29 +119,30 @@ typedef enum types {
     TYPE_IMAGINARY = 1 << 12
 } types_t;
 
-typedef enum tag_kind {
+enum tag_kind {
     TAG_KIND_NONE = 0,
     TAG_KIND_STRUCT,
     TAG_KIND_UNION,
     TAG_KIND_ENUM
-} tag_kind_t;
+};
 
 typedef struct tag_spec {
     int span;
-    tag_kind_t kind;
+    unsigned int kind : 4;
     unsigned int has_name : 1;
     unsigned int complete : 1;  /* true means not 'struct Foo bar;' */
+    unsigned int nitems : 26;
     const char *name;
-    buffer_t items;
+    void *items;
 } tag_spec_t;
 
 /* Declaration specifier. */
 typedef struct decl_spec {
     int span;
-    storage_class_t storage;
-    type_quals_t type_quals;
-    func_spec_t func_spec;
-    types_t types;
+    unsigned int storage : 5;
+    unsigned int type_quals : 3;
+    unsigned int func_spec : 2;
+    unsigned int types : 13;
     tag_spec_t tag_spec;
     const char *tdef_name;  /* type name if the decl is a typedef. */
 } decl_spec_t;
@@ -165,23 +171,27 @@ typedef struct declarator {
 
 /* Direct declarator (declarator part excluding the pointer). */
 struct direct_declarator {
-    direct_declarator_kind_t kind;
-    int span;
     /* For chaining direct declarators, e.g. int a[10][20] has multiple dd. */
     direct_declarator_t *base;
+    direct_declarator_kind_t kind;
+    int span;
+
     union {
         const char *ident;
         declarator_t paren;
+
         struct {
             type_quals_t quals;
-            unsigned has_static : 1;
-            unsigned has_vla : 1;  /* denoted using an asterisk '*' */
+            unsigned int has_static : 1;
+            unsigned int has_vla : 1;  /* denoted using an asterisk '*' */
             expr_t *size;
         } array;
+
         struct {
-            buffer_t params;
-            unsigned is_kr : 1;  /* is K&R style declaration */
-            unsigned is_variadic : 1;
+            void *params;
+            uint64_t nparams : 62;
+            uint64_t is_kr : 1;  /* is K&R style declaration */
+            uint64_t is_variadic : 1;
         } func;
     } as;
 };
@@ -192,13 +202,13 @@ typedef enum parameter_kind {
     PARAM_KIND_VARIADIC
 } parameter_kind_t;
 
-typedef struct parameter {
+struct parameter {
     parameter_kind_t kind;
     int span;
     decl_spec_t decl_spec;
     declarator_t declarator;
     const char *name;  /* for K&R definition. */
-} parameter_t;
+};
 
 /* A single enumeration item. */
 typedef struct enum_item {
@@ -230,11 +240,17 @@ typedef enum decl_kind {
 
 /* Represents a single declaration. */
 typedef struct decl {
-    node_t node;
-    decl_kind_t kind;
+    uint64_t node_kind : 2;
+    uint64_t span : 32;
+    uint64_t kind : 2;
     decl_spec_t declspec;
+
     union {
-        struct { buffer_t init_decls; } obj;
+        struct {
+            init_declarator_t *init_decls;
+            size_t ninit_decls;
+        } obj;
+
         struct {
             declarator_t declarator;
             buffer_t old_style_decl;

@@ -148,6 +148,7 @@ static void diag_render(
         /* span_render() should not drop us to newline. Print the label and go
         to new line. */
         if(*label) fprintf(stderr, "  %s  %s\n", UTF8_LARROW, label);
+        else putc('\n', stderr);
     }
     else fprintf(stderr, ": %s\n", summary);
     fprintf(stderr, "\n");

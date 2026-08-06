@@ -215,7 +215,8 @@ struct-union-declaration ::= (specifier-qualifier struct-declarator ";")+
 
 struct-declarator ::= struct-single-declarator ("," struct-signle-declarator)*
 
-struct-single-declarator ::= declarator | declarator? ":" constant-expression
+struct-single-declarator ::= declarator
+                           | declarator? ":" constant-expression
 
 enum-specifier ::= "enum" IDENTIFIER? "{" enumerator "}"
 	             | "enum" IDENTIFIER? "{" enumerator "," "}"

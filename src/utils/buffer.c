@@ -176,7 +176,10 @@ out:
 }
 
 /* Migrate buffer to an arena and use arena allocations afterwards. */
-status_t buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena) {
+status_t buffer_arena_migrate(
+    buffer_t *restrict buff,
+    arena_t *restrict arena
+) {
     status_t res = STATUS_OK;
     if(buff->data == NULL) {
         res = STATUS_NODATA;
@@ -184,13 +187,17 @@ status_t buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena) 
     }
 
     buff->arena = arena;
-    void *migrated_ptr = arena_strndup(arena, buff->data, buff->count * buff->n);
+    /* There are no elements to migrate, so migration is successful. */
+    if(buff->count == 0) goto out;
+
+    void *migrated_ptr = arena_strndup(arena, buff->data,
+        buff->count * buff->n);
     if(migrated_ptr == NULL) {
         res = STATUS_NOMEM;
         goto out;
     }
 
-    /* Free buffer data as we no longer need it.*/
+    /* Free buffer data as we no longer need it. */
     free(buff->data);
     buff->data = migrated_ptr;
 

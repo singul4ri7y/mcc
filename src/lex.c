@@ -502,13 +502,13 @@ status_t lex_scan_tokens(
     status_t res = STATUS_OK;
 
     /* Scan and push tokens until EOF. */
-    token_t token = lex_scan_token(lx);
+    token_t token = { 0 };
     do {
         token = lex_scan_token(lx);
 
         tk_t kind = token.kind;
         token_rest_t rest;
-        rest.start = (const char *) token.start;
+        rest.start = (const char *) (uint64_t) token.start;
         rest.loc = (src_loc_t) {
             .row = token.row,
             .col = token.col,
