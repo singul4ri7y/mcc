@@ -33,7 +33,10 @@ static inline int num_digits(uint32_t n){
 static int line_render(const char *line) {
     const char *newline = strchr(line, '\n');
     int line_length = newline ? (int) (newline - line) : (int) strlen(line);
-    fprintf(stderr, "%.*s\n", line_length, line);
+    fprintf(stderr, "%.*s", line_length, line);
+    /* Indicate EOF. */
+    if(newline == NULL) fprintf(stderr, "[EOF]");
+    putc('\n', stderr);
 
     return line_length;
 }

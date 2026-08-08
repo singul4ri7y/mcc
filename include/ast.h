@@ -18,6 +18,7 @@ typedef struct parameter parameter_t;
 typedef struct direct_declarator direct_declarator_t;
 typedef struct init_item init_item_t;
 typedef struct stmt stmt_t;
+typedef struct block_item block_item_t;
 typedef struct expr expr_t;
 
 
@@ -241,19 +242,17 @@ typedef enum decl_kind {
 /* Represents a single declaration. */
 typedef struct decl {
     uint64_t node_kind : 2;
-    uint64_t span : 32;
     uint64_t kind : 2;
+    uint64_t span : 32;
+    uint64_t n : 28;  /* Used for both 'init_decls' and 'old_style_decl' buff */
     decl_spec_t declspec;
 
     union {
-        struct {
-            init_declarator_t *init_decls;
-            size_t ninit_decls;
-        } obj;
+        init_declarator_t *init_decls;
 
         struct {
             declarator_t declarator;
-            buffer_t old_style_decl;
+            parameter_t *old_style_decl;
             stmt_t *body;
         } func;
     } as;
@@ -279,32 +278,22 @@ typedef enum stmt_kind {
     STMT_KIND_RETURN
 } stmt_kind_t;
 
-typedef enum for_init_kind {
-    FOR_INIT_KIND_NONE,
-    FOR_INIT_KIND_DECL,
-    FOR_INIT_KIND_EXPR
-} for_init_kind_t;
-
 /* Represents a single statement. */
 struct stmt {
-    node_t node;
-    stmt_kind_t kind;
+    uint64_t span : 32;
+    uint64_t node_kind : 8;
+    uint64_t kind : 8;
+
     union {
-        buffer_t blocks;
         expr_t *expr;
+
+        struct { block_item_t *blocks; size_t nblocks; } block_stmt;
         struct { expr_t *cond; stmt_t *then; stmt_t *else_then; } if_stmt;
         struct { expr_t *cond; stmt_t *on; } switch_stmt;
         struct { const char *name; stmt_t *stmt; } label;
         struct { expr_t *expr; stmt_t *stmt; } case_stmt;
         struct { expr_t *cond; stmt_t *loop; } while_stmt;
         struct { stmt_t *loop; expr_t *cond; } do_while;
-        struct {
-            for_init_kind_t init_kind;
-            union { expr_t *expr; decl_t decl; } init;
-            expr_t *cond;
-            expr_t *step;
-            stmt_t *loop;
-        } for_stmt;
         struct { const char *label; } goto_stmt;
         struct { expr_t *expr; } return_stmt;
     } as;
@@ -317,10 +306,10 @@ typedef enum block_item_kind {
     BLOCK_ITEM_KIND_STMT
 } block_item_kind_t;
 
-typedef struct block_item {
+struct block_item {
     block_item_kind_t kind;
     union { decl_t decl; stmt_t stmt; } as;
-} block_item_t;
+};
 
 
 /* ---- EXPRESSIONS ---- */

@@ -11,17 +11,20 @@
 
 /* Create and generically populate token structure and return. */
 static token_t make_token(lex_t *restrict lx, tk_t kind) {
-    token_t token;
-    memset(&token, 0, sizeof(token));
-
-    token.start = (uint64_t) lx->start;
+    token_t token = { 0 };
+    if(kind == TOKEN_EOF) {
+        token.start = (uint64_t) "[EOF]";
+        token.length = 5;
+    } else {
+        token.start = (uint64_t) lx->start;
+        token.length = (int) (lx->current - lx->start);
+    }
     token.kind = kind;
-    token.length = (int) (lx->current - lx->start);
     token.row = lx->row, token.col = lx->col;
 
     /* The column points to the current character we are at, not at the start
        of the lexeme. */
-    token.col -= token.length;
+    if(kind != TOKEN_EOF) token.col -= token.length;
 
     return token;
 }
@@ -487,8 +490,8 @@ token_t lex_scan_token(lex_t *restrict lx) {
     }
 
     /* Unsupported character. */
-    token = error_token(lx, "stray character found, '%c'",
-                            "unknown character '%c' here", ch, ch);
+    token = error_token(lx, "stray character found",
+                            "unknown character '%c' here", ch);
 
 end:
     return token;

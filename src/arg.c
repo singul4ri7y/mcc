@@ -3,7 +3,6 @@
 #include <string.h>
 #include <errno.h>
 #include <stdarg.h>
-#include <stdlib.h>
 #include "arg.h"
 #include "diag.h"
 #include "utils/buffer.h"
@@ -53,7 +52,7 @@ static void arg_err(const char *fmt, ...) {
 static opt_t opts[] = {
     { "--help\0-h\0\0",          "Display this information", cb_help },
     { "--output\0-o\0[file]\0",  "Set output file", cb_out },
-    { "--ast\0-a\0\0",           "Generate and print AST and exit", cb_ast }
+    { "--ast\0-a\0\0",           "Print AST and exit", cb_ast }
 };
 static int nopts = (int) sizeof(opts) / sizeof(opt_t);
 

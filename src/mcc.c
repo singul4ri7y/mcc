@@ -31,26 +31,31 @@ static const char* get_absolute_path_of_file(const char* relative_path) {
    arena. */
 static void compute_lines(src_t *restrict src, arena_t *restrict arena) {
     buffer_t offset_buff;
-    if(!STATUS_ISOK(BUFFER_CREATE(&offset_buff, uint32_t))) goto oh_no;
+    status_t stat = BUFFER_CREATE(&offset_buff, uint32_t);
+    if(!STATUS_ISOK(stat)) goto oh_no;
 
     /* First line starts from offset 0, which in our case is the length of the
        filename. */
     uint32_t i = (uint32_t) strlen(src->name_and_content) + 1;
-    uint32_t total_length = i + (uint32_t) strlen(src->name_and_content + i + 1);
+    uint32_t total_length = i + (uint32_t) strlen(src->name_and_content + i);
     /* First line. */
-    if(!STATUS_ISOK(buffer_add(&offset_buff, &i))) goto oh_no;
+    stat = buffer_add(&offset_buff, &i);
+    if(!STATUS_ISOK(stat)) goto oh_no;
     for(; i < total_length; i++) {
         if(src->name_and_content[i] == '\n') {
             uint32_t line = i + 1;  /* excluding '\n'. */
-            if(!STATUS_ISOK(buffer_add(&offset_buff, &line))) goto oh_no;
+            stat = buffer_add(&offset_buff, &line);
+            if(!STATUS_ISOK(stat)) goto oh_no;
         }
     }
 
     /* Migrate buffer so that we can grab and work with the raw pointer. */
-    if(!STATUS_ISOK(buffer_arena_migrate(&offset_buff, arena))) goto oh_no;
+    stat = buffer_arena_migrate(&offset_buff, arena);
+    if(!STATUS_ISOK(stat)) goto oh_no;
 
     /* Retrieve raw pointer now, we are in arena. */
-    src->line_offsets = (uint32_t *) buffer_retrieve(&offset_buff, &src->nlines);
+    src->line_offsets = (uint32_t *) buffer_retrieve(&offset_buff,
+        &src->nlines);
     goto ok;
 
 oh_no:
