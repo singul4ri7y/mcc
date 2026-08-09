@@ -18,8 +18,9 @@
 #define REST(p, i)    (p->tk_rest[(int) (i)])
 
 /* Invokes error when there is parser fatality. */
-#define parser_fatal_error(fmt, ...)    death_completes_life(COLOR_BOLD    \
-    __FILE__ " in line %d: " COLOR_RESET fmt, __LINE__, ##__VA_ARGS__);
+#define parser_fatal_error(fmt, ...)    death_completes_life(COLOR_BOLD      \
+    __FILE__ " at %s() in line %d: " COLOR_RESET fmt, __func__, __LINE__,    \
+    ##__VA_ARGS__);
 
 
 typedef enum prec {
@@ -356,9 +357,8 @@ static inline void parser_diag(
     const char *s_fmt, const char *l_fmt, ...
 ) {
     /* No error reporting if we are panicking. */
-    bool err = (kind == DIAG_ERR);
-    if(err && p->panic_mode) goto end;
-    p->had_error = err;
+    if(p->panic_mode) goto end;
+    p->had_error = (kind == DIAG_ERR);
 
     /* Get span. */
     span_t *span = BUFFER_GET(p->spans, span_t, span_idx);
@@ -379,9 +379,8 @@ static inline void parser_diag_tk(
     const char *s_fmt, const char *l_fmt, ...
 ) {
     /* No error reporting if we are panicking. */
-    bool err = (kind == DIAG_ERR);
-    if(err && p->panic_mode) goto end;
-    p->had_error = err;
+    if(p->panic_mode) goto end;
+    p->had_error = (kind == DIAG_ERR);
 
     span_t *span = BUFFER_GET(p->spans, span_t, span_from(p, tk));
     va_list va;
@@ -400,9 +399,8 @@ static inline void parser_diag_followup(
     const char *s_fmt, const char *l_fmt, ...
 ) {
     /* No error reporting if we are panicking. */
-    bool err = (kind == DIAG_ERR);
-    if(err && p->panic_mode) goto end;
-    p->had_error = err;
+    if(p->panic_mode) goto end;
+    p->had_error = (kind == DIAG_ERR);
 
     span_t *span = BUFFER_GET(p->spans, span_t, span_idx);
     va_list va;
@@ -422,9 +420,8 @@ static inline void parser_diag_followup_tk(
     const char *s_fmt, const char *l_fmt, ...
 ) {
     /* No error reporting if we are panicking. */
-    bool err = (kind == DIAG_ERR);
-    if(err && p->panic_mode) goto end;
-    p->had_error = err;
+    if(p->panic_mode) goto end;
+    p->had_error = (kind == DIAG_ERR);
 
     span_t *span = BUFFER_GET(p->spans, span_t, span_from(p, tk));
     va_list va;
@@ -1843,8 +1840,8 @@ static expr_t *i_call(parser_t *restrict p, expr_t *restrict callee) {
 
     if(!check(p, TOKEN_RPAREN)) {
         do {
-            expr_t *res = parse_assignment_expression(p);
-            if(!STATUS_ISOK(stat = buffer_add(&res->as.call.args, &res))) {
+            expr_t *arg = parse_assignment_expression(p);
+            if(!STATUS_ISOK(stat = buffer_add(&res->as.call.args, &arg))) {
                 parser_fatal_error("failed to push call arguments to buffer");
                 goto end;
             }
@@ -3488,7 +3485,8 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
             }
 
             push_block_item_stmt(&outer_items, &stmt);
-            expect(p, TOKEN_SEMICOLON, "a ';'", "after initializer");
+            (void) expect(p, TOKEN_SEMICOLON, "a ';'",
+                "after initializer expression");
         }
         else if(TK(p, tk) != TOKEN_SEMICOLON) {
             token_rest_t rest = REST(p, tk);
@@ -3499,6 +3497,7 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
                 rest.loc.length, rest.start);
             panic(p);
         }
+        else (void) advance(p);  /* consume ';' */
 
         expr_t *cond = NULL;
         if(check(p, TOKEN_SEMICOLON))   cond = synthetic_one(p);
@@ -3513,7 +3512,8 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
                 rest.loc.length, rest.start);
             panic(p);
         }
-        expect(p, TOKEN_SEMICOLON, "';'", "after condition");
+        expect(p, TOKEN_SEMICOLON, "a ';'",
+            "after for loop condition expression");
 
         tk = peek(p);
         stmt_t step = { 0 };

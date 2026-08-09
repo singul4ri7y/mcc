@@ -12,6 +12,7 @@
 #define UTF8_UR         "\xE2\x94\x90"
 #define UTF8_LARROW     "\xE2\x9F\xB5"
 #define UTF8_EMDASH     "\xE2\x80\x94"
+#define UTF8_UPARROW    "\xE2\x86\x91"
 
 
 static inline int num_digits(uint32_t n){
@@ -41,6 +42,13 @@ static int line_render(const char *line) {
     return line_length;
 }
 
+/* Returns true if span indicates the same location. */
+static bool span_singular(span_t *restrict span) {
+    return span->start.row == span->end.row &&
+        span->start.col == span->end.col;
+}
+
+/* Renders the a single span with relevant line in the source. */
 static void span_render(span_t *restrict span, src_t *restrict src) {
     /* If there is no span. */
     if(span == NULL) goto end;
@@ -53,22 +61,18 @@ static void span_render(span_t *restrict span, src_t *restrict src) {
 
     /* First span hightlight, space until start of the span column. */
     fprintf(stderr, "    %*s   %*s", gutter, "", span->start.col - 1, "");
+
+    if(span_singular(span) && span->start.length == 1) {
+        fprintf(stderr, "%s", UTF8_UPARROW);
+        /* We are done rendering the span. */
+        goto end;
+    }
     fprintf(stderr, "%s", UTF8_LL);
 
     int upto = 0;
     /* Now we have three scenarios, 1) A single span 2) Single line different
        span and 3) Multi-line different span. */
-    if(
-        span->start.row == span->end.row &&
-        span->start.col == span->end.col
-    ) {
-        if(span->start.length > 1) {
-            upto = span->start.length - 2;
-            goto hline_render;
-        }
-        fprintf(stderr, "%s", UTF8_LR);
-        goto end;
-    }
+    if(span_singular(span)) goto hline_render;
     else if(
         span->start.row == span->end.row &&
         span->start.col != span->end.col
