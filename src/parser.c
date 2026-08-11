@@ -927,11 +927,12 @@ static bool is_type_name(parser_t *restrict p, int tk) {
 
 /* Parses type names. Used in type casting. */
 static void parse_type_name(parser_t *restrict p, type_name_t *restrict type) {
+    memset(type, 0, sizeof(*type));
     bool any_spec = parse_decl_spec(p, &type->spec, false, false);
 
     if(!any_spec) {
         parser_diag_tk(p, DIAG_ERR, peek(p),
-            "expected type names", "not a type name");
+            "expected a type name", "not a type name");
     }
     type->span = span_dup(p, type->spec.span);
 
@@ -944,10 +945,6 @@ static void parse_type_name(parser_t *restrict p, type_name_t *restrict type) {
             type->abstract_declarator.span);
         break;
 
-    case TOKEN_RPAREN:
-    case TOKEN_RBRACE:
-    case TOKEN_SEMICOLON:
-    case TOKEN_COMMA:
     default:
         /* Do nothing. */
         break;
@@ -1125,7 +1122,7 @@ static expr_t *p_grouping_or_cast(parser_t *restrict p) {
     if(is_type_name(p, peek(p))) {
         type_name_t type;
         parse_type_name(p, &type);
-        expect(p, TOKEN_RPAREN, "')'", "after cast");
+        expect(p, TOKEN_RPAREN, "a ')'", "after cast");
 
         /* Compound expression. */
         if(check(p, TOKEN_LBRACE)) {
@@ -1154,9 +1151,17 @@ static expr_t *p_grouping_or_cast(parser_t *restrict p) {
     }
 
     /* Standard grouping expression. */
-    res = create_expr(p, EXPR_KIND_GROUP, span_from(p, prev(p)));
+    int left_paren = prev(p);
+    res = create_expr(p, EXPR_KIND_GROUP, span_from(p, left_paren));
     res->as.grouping.inner = parse_expression(p);
-    int closing = expect(p, TOKEN_RPAREN, "')'", "after grouping");
+
+    int closing = expect(p, TOKEN_RPAREN, "a ')'", "at the end of grouping");
+    /* Show followup diagnostic to show left parentheses location. */
+    if(TK(p, closing) != TOKEN_RPAREN) {
+        parser_diag_followup_tk(p, DIAG_NOTE, left_paren,
+            "for the starting '(' of grouping expression",
+            "missing closing ')'");
+    }
     res->node.span = span_to(p, res->node.span, closing);
 
 end:
@@ -2253,7 +2258,7 @@ static void parse_enum_spec(parser_t *restrict p, tag_spec_t *restrict tag) {
 
         bool asgn = match(p, TOKEN_ASGN);
         /* Override parse_constant_expression() "expected expression" error. */
-        if(asgn && start_of_expression(p)) {
+        if(asgn && !start_of_expression(p)) {
             parser_diag_tk(p, DIAG_ERR, peek(p),
                 "expected a constant expression for enumerator assignment",
                 "missing constant expression here");

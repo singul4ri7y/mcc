@@ -161,8 +161,11 @@ status_t driver(compile_ctx_t *restrict cctx) {
         /* Parser reload/reset happens here. */
         res = parse_mc_translation_unit(&parser, &report, &decls, &spans,
             src_content);
-        if(res == STATUS_PARSERR) {
-            (void) diag_dump(&report, &src);
+        if(res == STATUS_PARSERR) (void) diag_dump(&report, &src);
+
+        /* Print AST stage. */
+        if(cctx->flags.stage == STAGE_AST) {
+            ast_dump_mc_translation_unit(&decls);
             goto end;
         }
 

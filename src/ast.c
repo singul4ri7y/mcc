@@ -15,7 +15,7 @@ static void render_decl(decl_t *restrict d, int depth) {
         break;
 
     case DECL_KIND_OBJ:
-        printf("!VarDecl");
+        printf("!VarDecl\n");
         break;
 
     default:

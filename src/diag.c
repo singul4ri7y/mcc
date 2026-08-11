@@ -43,7 +43,7 @@ static int line_render(const char *line) {
 }
 
 /* Returns true if span indicates the same location. */
-static bool span_singular(span_t *restrict span) {
+static bool span_same_loc(span_t *restrict span) {
     return span->start.row == span->end.row &&
         span->start.col == span->end.col;
 }
@@ -62,7 +62,7 @@ static void span_render(span_t *restrict span, src_t *restrict src) {
     /* First span hightlight, space until start of the span column. */
     fprintf(stderr, "    %*s   %*s", gutter, "", span->start.col - 1, "");
 
-    if(span_singular(span) && span->start.length == 1) {
+    if(span_same_loc(span) && span->start.length == 1) {
         fprintf(stderr, "%s", UTF8_UPARROW);
         /* We are done rendering the span. */
         goto end;
@@ -72,8 +72,10 @@ static void span_render(span_t *restrict span, src_t *restrict src) {
     int upto = 0;
     /* Now we have three scenarios, 1) A single span 2) Single line different
        span and 3) Multi-line different span. */
-    if(span_singular(span)) goto hline_render;
-    else if(
+    if(span_same_loc(span)) {
+        upto = span->start.length - 2;
+        goto hline_render;
+    } else if(
         span->start.row == span->end.row &&
         span->start.col != span->end.col
     ) {
@@ -101,7 +103,7 @@ static void span_render(span_t *restrict span, src_t *restrict src) {
         src->line_offsets[span->end.row - 1]);
     fprintf(stderr, "    %*s   ", gutter, "");  /* span offset with space */
 
-    upto = span->end.col - 1;
+    upto = span->end.col;
 
 hline_render:
     while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
