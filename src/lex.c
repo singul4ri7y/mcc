@@ -110,7 +110,8 @@ out:
 static bool match(lex_t *restrict lx, const char expected) {
     bool res = false;
     if(peek(lx) == expected) {
-        advance(lx);
+        (void) advance(lx);
+
         res = true;
         goto out;
     }
@@ -141,12 +142,12 @@ static void skip_whitespaces_and_comments(lex_t *restrict lx) {
         case '\t':
         case '\v':
         case '\f':
-            advance(lx);
+            (void) advance(lx);
             break;
 
         /* New line. */
         case '\n':
-            advance(lx);
+            (void) advance(lx);
             break;
 
         /* Comments. */
@@ -157,8 +158,8 @@ static void skip_whitespaces_and_comments(lex_t *restrict lx) {
             }
             /* For C style multiline comments. */
             else if(peek_next(lx) == '*') {
-                advance(lx);  /* / */
-                advance(lx);  /* * */
+                (void) advance(lx);  /* / */
+                (void) advance(lx);  /* * */
                 while(!is_at_end(lx)) {
                     if(advance(lx) == '*' && advance(lx) == '/')
                         break;
@@ -208,7 +209,7 @@ static token_t identifier(lex_t *restrict lx) {
     /* Consume all alphanumeric chars. */
     char ch;
     while(is_alpha(ch = peek(lx)) || (ch >= '0' && ch <= '9'))
-        advance(lx);
+        (void) advance(lx);
 
     /* Keyword lookup. */
     const lex_keyword_t *kw = lex_keyword_lookup(lx->start,
@@ -232,7 +233,7 @@ static token_t char_(lex_t *restrict lx) {
 
         /* Escape characters. */
         if(ch == '\\') advance(lx);
-        advance(lx);
+        (void) advance(lx);
     }
 
     if(is_at_end(lx)) {
@@ -242,7 +243,7 @@ static token_t char_(lex_t *restrict lx) {
     }
 
     /* Consume "'". Parser should generate the error for mismatch quote. */
-    advance(lx);
+    (void) advance(lx);
     token = make_token(lx, TOKEN_CHAR);
 
 end:
@@ -265,7 +266,7 @@ static token_t string(lex_t *restrict lx) {
 
         /* Escape characters. */
         if(ch == '\\') advance(lx);
-        advance(lx);
+        (void) advance(lx);
     }
 
     if(is_at_end(lx)) {
@@ -275,6 +276,7 @@ static token_t string(lex_t *restrict lx) {
     }
 
     /* Consume '"'. Parser should generate the error for mismatch quote. */
+    (void) advance(lx);
     token = make_token(lx, TOKEN_STRING);
 
 end:
@@ -323,13 +325,13 @@ token_t lex_scan_token(lex_t *restrict lx) {
 
             /* A character. */
             if(ch == '\'') {
-                advance(lx);  /* consume ' */
+                (void) advance(lx);  /* consume ' */
                 token = char_(lx);
                 goto end;
             }
             /* A string. */
             else if(ch == '"') {
-                advance(lx);  /* consume " */
+                (void) advance(lx);  /* consume " */
                 token = string(lx);
                 goto end;
             }
@@ -386,7 +388,9 @@ token_t lex_scan_token(lex_t *restrict lx) {
     case '.':
         /* '...' token. */
         if(peek(lx) == '.' && peek_next(lx) == '.') {
-            advance(lx); advance(lx);
+            (void) advance(lx);
+            (void) advance(lx);
+
             token = make_token(lx, TOKEN_ELLIPSIS);
             goto end;
         }

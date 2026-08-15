@@ -61,6 +61,11 @@ typedef struct designator {
     } as;
 } designator_t;
 
+typedef struct designation {
+    int span;
+    designator_t *designator;
+} designation_t;
+
 typedef struct initializer {
     unsigned int span : 30;
     unsigned int kind : 2;
@@ -74,8 +79,8 @@ typedef struct initializer {
 
 struct init_item {
     int span;
-    designator_t *designation;
     initializer_t init;
+    designation_t *designation;
 };
 
 /* Storage class type. */
@@ -261,6 +266,7 @@ typedef struct decl {
 /* ---- STATEMENTS ---- */
 
 typedef enum stmt_kind {
+    STMT_KIND_INVALID = 0,
     STMT_KIND_EMPTY,  /* statements with just a semicolon */
     STMT_KIND_EXPR,
     STMT_KIND_BLOCK,
@@ -321,6 +327,7 @@ typedef struct type_name {
 } type_name_t;
 
 typedef enum literal_kind {
+    LITERAL_KIND_NONE = 0,
     LITERAL_KIND_INT,
     LITERAL_KIND_FLOAT,
     LITERAL_KIND_CHAR,
@@ -331,7 +338,8 @@ typedef enum base {
     BASE_HEX     = 16,
     BASE_DECIMAL = 10,
     BASE_OCTAL   = 8,
-    BASE_BINARY  = 2
+    BASE_BINARY  = 2,
+    BASE_NONE    = 0
 } base_t;
 
 typedef enum float_suffix {
@@ -382,7 +390,7 @@ typedef struct literal {
 } literal_t;
 
 typedef enum expr_kind {
-    EXPR_KIND_NONE,
+    EXPR_KIND_NONE = 0,
     EXPR_KIND_IDENT,
     EXPR_KIND_LITERAL,
     EXPR_KIND_GROUP,
@@ -452,8 +460,10 @@ typedef enum assign_kind {
 } assign_kind_t;
 
 struct expr {
-    node_t node;
-    expr_kind_t kind;
+    uint64_t span : 32;
+    uint64_t node_kind : 2;
+    uint64_t kind : 5;
+    uint64_t n : 25;  /* generally used to store number of items. */
 
     union {
         const char *ident;
@@ -468,8 +478,9 @@ struct expr {
         struct { unary_kind_t kind; expr_t *expr; } unary;
 
         /* Infix. */
-        struct { expr_t *callee; buffer_t args; } call;
         struct { expr_t *buffer; expr_t *idx; } index;
+        /* Notice: for arguments, we are not using 'expr_t **'. */
+        struct { expr_t *callee; expr_t *args; } call;
         struct { expr_t *obj; const char *field; unsigned int arrow: 1; } member;
         struct { expr_t *lhs; expr_t *rhs; } comma;
         struct { expr_t *cond; expr_t *then; expr_t *otherwise; } conditional;

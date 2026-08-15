@@ -10,7 +10,7 @@
 #define UTF8_LL         "\xE2\x94\x94"
 #define UTF8_LR         "\xE2\x94\x98"
 #define UTF8_UR         "\xE2\x94\x90"
-#define UTF8_LARROW     "\xE2\x9F\xB5"
+#define UTF8_LARROW     "\xE2\x9F\xB8"
 #define UTF8_EMDASH     "\xE2\x80\x94"
 #define UTF8_UPARROW    "\xE2\x86\x91"
 

@@ -5,7 +5,7 @@
 
 /* Responsible for exponential growth of capacity (by twice). */
 #define GROW_CAPACITY(x)    ((x) < BUFFER_INIT_CAPACITY ?    \
-    BUFFER_INIT_CAPACITY : (x) * 2)
+    BUFFER_INIT_CAPACITY : (x) << 1)
 
 /* Report memory buffer allocation problem. */
 #define NOMEM(buff, res)                                     \
