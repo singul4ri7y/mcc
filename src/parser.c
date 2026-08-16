@@ -461,7 +461,7 @@ static inline void expect_diag(
     const char *what, const char *after
 ) {
     int tk = peek(p);
-    token_rest_t *rest = REST(p, tk);
+    const token_rest_t *rest = REST(p, tk);
     parser_diag_tk(p, DIAG_ERR, tk,
         "expected %s %s, got '%.*s' instead",
         "required %s here",
@@ -753,7 +753,7 @@ static bool name_contains(
     int name
 ) {
     bool res = false;
-    token_rest_t *rest = REST(p, name);
+    const token_rest_t *rest = REST(p, name);
     BUFFER_FOREACH(tk_buff, const char *, tk) {
         int length = strlen(*tk);
         if(length != rest->loc.length) continue;
@@ -979,7 +979,7 @@ static void parse_type_name(parser_t *restrict p, type_name_t *restrict type) {
 
 /* Extracts and constructs arena allocated source string name from token. */
 static inline const char *extract_src(parser_t *restrict p, int tk) {
-    token_rest_t *rest = REST(p, tk);
+    const token_rest_t *rest = REST(p, tk);
     return arena_strndup(p->arena, rest->start, rest->loc.length);
 }
 
@@ -997,7 +997,7 @@ static inline void require_expression_diag(
     const char *type, const char *what_for
 ) {
     int tk = peek(p);
-    token_rest_t *rest = REST(p, tk);
+    const token_rest_t *rest = REST(p, tk);
     parser_diag_tk(p, DIAG_ERR, tk,
         "expected a%s expression%s, '%.*s' does not start a valid "
         "expression",
@@ -1212,7 +1212,7 @@ static void parse_initializer(
     }
     else if(!match(p, TOKEN_LBRACE)) {
         int tk = peek(p);
-        token_rest_t *rest = REST(p, tk);
+        const token_rest_t *rest = REST(p, tk);
         parser_diag_tk(p, DIAG_ERR, tk,
             "expected an intializer, got '%.*s' instead",
             "add an expression or an { initializer list } here",
@@ -1360,7 +1360,7 @@ static expr_t *p_grouping_or_cast(parser_t *restrict p) {
         "a ')'", "at the end of grouping",
         "for the starting '(' of grouping expression");
     if(inner != NULL)
-        res->span = span_combine(p, res->span, res->as.grouping.inner->span);
+        res->span = span_combine(p, res->span, inner->span);
 
     int closing = prev(p);
     if(TK(p, closing) == TOKEN_RPAREN)
@@ -1445,7 +1445,7 @@ end:
 }
 
 /* Returns the base of a number token. */
-static base_t number_base(token_rest_t *restrict num) {
+static base_t number_base(const token_rest_t *restrict num) {
     base_t res = 0;
 
     const char *src = num->start;
@@ -1541,7 +1541,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
     int span_num = span_from(p, num);
     expr_t *res = create_expr(p, EXPR_KIND_LITERAL, span_num);
 
-    token_rest_t *rest = REST(p, num);
+    const token_rest_t *rest = REST(p, num);
     res->as.literal.span = span_dup(p, span_num);
 
     const char *const src = rest->start;
@@ -1860,7 +1860,7 @@ end:
 /* Returns literal prefix while populating start and end string pionter. */
 static string_ch_prefix_t string_ch_literal_bounds(
     parser_t *restrict p,
-    token_rest_t *rest,
+    const token_rest_t *rest,
     const char **start, const char **end,
     char quote
 ) {
@@ -1908,7 +1908,7 @@ static uint32_t decode_escape(
     const char *prefix_type = (prefix == STRING_CH_PREFIX_WIDE) ? "wide " : "";
     const char *literal_type = (TK(p, lit) == TOKEN_STRING) ? "string" :
         "character";
-    token_rest_t *rest = REST(p, lit);
+    const token_rest_t *rest = REST(p, lit);
 
     const char *s = *start;
     /* Consider case like this L'\' -> missing escape sequence. */
@@ -1925,17 +1925,17 @@ static uint32_t decode_escape(
     int stride = 0;
     const char *cursor_start = NULL;
     switch(*s) {
-    case '\'': res = (uint32_t) (unsigned char) '\''; goto end;
-    case '"' : res = (uint32_t) (unsigned char) '"'; goto end;
-    case '?' : res = (uint32_t) (unsigned char) '?'; goto end;
-    case '\\': res = (uint32_t) (unsigned char) '\\'; goto end;
-    case 'a' : res = (uint32_t) (unsigned char) '\a'; goto end;
-    case 'b' : res = (uint32_t) (unsigned char) '\b'; goto end;
-    case 'f' : res = (uint32_t) (unsigned char) '\f'; goto end;
-    case 'n' : res = (uint32_t) (unsigned char) '\n'; goto end;
-    case 'r' : res = (uint32_t) (unsigned char) '\r'; goto end;
-    case 't' : res = (uint32_t) (unsigned char) '\t'; goto end;
-    case 'v' : res = (uint32_t) (unsigned char) '\v'; goto end;
+    case '\'': res = (uint32_t) (unsigned char) '\''; (void) s++; goto end;
+    case '"' : res = (uint32_t) (unsigned char) '"';  (void) s++; goto end;
+    case '?' : res = (uint32_t) (unsigned char) '?';  (void) s++; goto end;
+    case '\\': res = (uint32_t) (unsigned char) '\\'; (void) s++; goto end;
+    case 'a' : res = (uint32_t) (unsigned char) '\a'; (void) s++; goto end;
+    case 'b' : res = (uint32_t) (unsigned char) '\b'; (void) s++; goto end;
+    case 'f' : res = (uint32_t) (unsigned char) '\f'; (void) s++; goto end;
+    case 'n' : res = (uint32_t) (unsigned char) '\n'; (void) s++; goto end;
+    case 'r' : res = (uint32_t) (unsigned char) '\r'; (void) s++; goto end;
+    case 't' : res = (uint32_t) (unsigned char) '\t'; (void) s++; goto end;
+    case 'v' : res = (uint32_t) (unsigned char) '\v'; (void) s++; goto end;
 
     /* \xFFFFFFF... consume all hex digits after it. */
     case 'x':
@@ -2098,7 +2098,7 @@ end:
 /* Parses a string. */
 static expr_t *p_lit_str(parser_t *restrict p) {
     int tk = prev(p);
-    token_rest_t *rest = REST(p, tk);
+    const token_rest_t *rest = REST(p, tk);
     expr_t *res = create_expr(p, EXPR_KIND_LITERAL, span_from(p, tk));
 
     /* "Hello " L"World" should produce L"Hello World". */
@@ -2179,7 +2179,7 @@ static expr_t *p_lit_str(parser_t *restrict p) {
 /* Parses a character. */
 static expr_t *p_lit_char(parser_t *restrict p) {
     int chr = prev(p);
-    token_rest_t *rest = REST(p, chr);
+    const token_rest_t *rest = REST(p, chr);
     expr_t *res = create_expr(p, EXPR_KIND_LITERAL, span_from(p, chr));
 
     const char *start, *end;
@@ -2444,14 +2444,16 @@ static expr_t *i_binary(parser_t *restrict p, expr_t *restrict lhs) {
         expr_t *rhs = pratt_driver(p, get_rule(op_type)->prec + 1);
         res->span = span_combine(p, res->span, rhs->span);
         res->as.binary.rhs = rhs;
+        goto end;
     }
 
-    token_rest_t *rest = REST(p, op);
+    const token_rest_t *rest = REST(p, op);
     char message[32];  /* 32 should be more than enough. */
     snprintf(message, 32, " after binary operator '%.*s'",
         rest->loc.length, rest->start);
     require_expression_diag(p, " RHS", message);
 
+end:
     return res;
 }
 
@@ -2500,7 +2502,7 @@ static expr_t *i_assign(parser_t *restrict p, expr_t *lhs) {
     /* No need to go lower precedence here. There shouldn't be any comma
        expression. */
     if(!start_of_expression(p)) {
-        token_rest_t *rest = REST(p, op);
+        const token_rest_t *rest = REST(p, op);
         char msg[16];  /* 16 bytes should be enough */
         snprintf(msg, 16, " after '%.*s'", rest->loc.length, rest->start);
         require_expression_diag(p, "n assignment", msg);
@@ -2524,7 +2526,7 @@ static expr_t *pratt_driver(parser_t *restrict p, prec_t precedence) {
     int tk = peek(p);
     prefix_fn prefix = get_rule(TK(p, tk))->prefix;
     if(!prefix) {
-        token_rest_t *rest = REST(p, tk);
+        const token_rest_t *rest = REST(p, tk);
         parser_diag_tk(p, DIAG_ERR, tk,
             "'%.*s' is not a start of a valid expression",
             "expected an expression here",
@@ -2842,7 +2844,7 @@ static void parse_struct_or_union_spec(
     if(!match(p, TOKEN_LBRACE)) {
         if(!tag->has_name) {
             int tk = peek(p);
-            token_rest_t *rest = REST(p, tk);
+            const token_rest_t *rest = REST(p, tk);
             parser_diag_tk(p, DIAG_ERR, tk,
                 "anonymous %s must have members/fields",
                 "expected '{' after '%.*s'",
@@ -2867,7 +2869,7 @@ static void parse_struct_or_union_spec(
             !check(p, TOKEN_RBRACE)
         ) {
             int cur = peek(p);
-            token_rest_t *rest = REST(p, cur);
+            const token_rest_t *rest = REST(p, cur);
             parser_diag_tk(p, DIAG_ERR, cur,
                 "expected start of a member declaration, got '%.*s' instead",
                 "add declaration specifier followed by declarator here",
@@ -2936,7 +2938,7 @@ static void parse_struct_or_union_spec(
         bool rbrace = check(p, TOKEN_RBRACE);
         if(!semi && !rbrace) {
             int cur = peek(p);
-            token_rest_t *rest = REST(p, cur);
+            const token_rest_t *rest = REST(p, cur);
             parser_diag_tk(p, DIAG_ERR, cur,
                 "expected a ';' after %s field, got '%.*s' instead",
                 "required a ';' here",
@@ -2996,7 +2998,7 @@ static bool parse_decl_spec(
 
     int tok = 0;
     tk_t kind = TOKEN_FOOBAR;
-    token_rest_t *rest = { 0 };
+    const token_rest_t *rest = { 0 };
 
 spec_loop:  /* basically while(!is_at_end(p)) { <body> } */
     if(is_at_end(p)) goto end;
@@ -3106,6 +3108,8 @@ spec_loop:  /* basically while(!is_at_end(p)) { <body> } */
                 tag_name != NULL ? tag_name : "<anonymous>");
 
             tspec = &dummy_tag_spec;
+
+            /* No continue, consume the tag spec as dummy. */
         }
 
         if(kind == TOKEN_ENUM) parse_enum_spec(p, tspec);
@@ -3119,16 +3123,16 @@ spec_loop:  /* basically while(!is_at_end(p)) { <body> } */
     /* <typedef-ident> x; */
     else if(is_typedef_name(p, tok)) {
         tok = advance(p);
-        if(spec->tdef_name == NULL) {
-            spec->tdef_name = extract_src(p, tok);
-            spec->span = span_to(p, spec->span, tok);
+        if(spec->tdef_name != NULL) {
+            parser_diag_tk(p, DIAG_ERR, tok,
+                "redundant type specifier '%.*s', previously used '%s'",
+                "duplicate type here, remove this",
+                rest->loc.length, rest->start, spec->tdef_name);
             goto spec_loop;  /* continue */
         }
 
-        parser_diag_tk(p, DIAG_ERR, tok,
-            "redundant type specifier '%.*s', previously used '%s'",
-            "duplicate type here, remove this",
-            rest->loc.length, rest->start, spec->tdef_name);
+        spec->tdef_name = extract_src(p, tok);
+        spec->span = span_to(p, spec->span, tok);
     } else goto end;
 
     any = true;
@@ -3150,15 +3154,28 @@ static pointer_t *parse_pointer(parser_t *restrict p) {
 
         ptr->span = span_from(p, prev(p));
         /* Pointers can have type qualifiers. */
-        tk_t kind = TK(p, peek(p));
+        int tk = peek(p);
+        tk_t kind = TK(p, tk);
         while(is_type_qual(kind)) {
+            type_quals_t bit = type_qual_bit(kind);
+            if(ptr->quals & bit) {
+                const token_rest_t *rest = REST(p, tk);
+                parser_diag_tk(p, DIAG_ERR, tk,
+                    "redundant pointer type qualifier '%.*s'",
+                    "duplicate qualifier here, remove this",
+                    rest->loc.length, rest->start);
+
+                continue;
+            }
+
             ptr->quals |= type_qual_bit(kind);
             ptr->span = span_to(p, ptr->span, advance(p));
+            kind = TK(p, peek(p));
         }
 
         if(tail) tail->next = ptr;
-        else head = ptr;
-        tail = ptr;
+        /* Initialize linked list. */
+        else { head = ptr, tail = ptr; }
     }
 
     return head;
@@ -3261,8 +3278,12 @@ dd_loop:  /* while(true) {  }, but much cleaner with gotos. */
                 "parameters");
         }
 
-        /* Standard declaration. */
-        if(is_type_name(p, peek(p))) {
+        /* Standard C fn declaration. */
+        tk_t ahead_type = TK(p, peek_n(p, 1));
+        if(
+            is_type_name(p, peek(p)) ||
+            (ahead_type != TOKEN_COMMA && ahead_type != TOKEN_RPAREN)
+        ) {
             res->as.func.is_kr = false;
             parse_parameter_declarations(p, &params);
             synchronize_until(p, false, (tk_t [])
@@ -3438,7 +3459,7 @@ static void parse_declaration(
     /* We should have atleast one init-declarators. */
     if(init_decls.count == 0) {
         int tk = peek(p);
-        token_rest_t *rest = REST(p, tk);
+        const token_rest_t *rest = REST(p, tk);
         parser_diag_tk(p, DIAG_ERR, peek(p),
             "expected a declarator here, got '%.*s' instead",
             "add a declarator, with or without initializer",
@@ -3568,7 +3589,7 @@ static void parse_declaration(
     }
     else if(!got_semi) {
         int tk = peek(p);
-        token_rest_t *rest = REST(p, tk);
+        const token_rest_t *rest = REST(p, tk);
         if(is_external) {
             parser_diag_tk(p, DIAG_ERR, tk,
                 "expected a ';' at the end of external declaration, got '%.*s' "
@@ -3681,7 +3702,7 @@ static inline void require_statement_diag(
     parser_t *restrict p, const char *after
 ) {
     int tk = peek(p);
-    token_rest_t *rest = REST(p, tk);
+    const token_rest_t *rest = REST(p, tk);
     parser_diag_tk(p, DIAG_ERR, tk,
         "expected a statement after %s, got '%.*s' instead, which is not a "
         "start of a valid statement",
@@ -4012,7 +4033,7 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
                 "after initializer expression");
         }
         else if(TK(p, tk) != TOKEN_SEMICOLON) {
-            token_rest_t *rest = REST(p, tk);
+            const token_rest_t *rest = REST(p, tk);
             parser_diag_tk(p, DIAG_ERR, tk,
                 "expected start of an initialization (expression or "
                 "declaration) in for loop initializer, got '%.*s' instead",
@@ -4027,7 +4048,7 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
         else if(start_of_expression(p)) cond = parse_expression(p);
         else if(!check(p, TOKEN_SEMICOLON)) {
             tk = peek(p);
-            token_rest_t *rest = REST(p, tk);
+            const token_rest_t *rest = REST(p, tk);
             parser_diag_tk(p, DIAG_ERR, tk,
                 "expected start of an expression in for loop condition, got "
                 "'%.*s' instead",
@@ -4046,7 +4067,7 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
             step.span = span_dup(p, step.as.expr->span);
         }
         else if(!check(p, TOKEN_RPAREN)) {
-            token_rest_t *rest = REST(p, tk);
+            const token_rest_t *rest = REST(p, tk);
             parser_diag_tk(p, DIAG_ERR, tk,
                 "expected start of an update expression in for loop, got "
                 "'%.*s' instead",
@@ -4139,8 +4160,14 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
     case TOKEN_RETURN:
         (void) advance(p);
 
-        init_stmt(s, STMT_KIND_BREAK, span_from(p, cur));
-        if(!start_of_expression(p)) {
+        init_stmt(s, STMT_KIND_RETURN, span_from(p, cur));
+
+        /* Just 'return;'. */
+        if(TK(p, peek(p)) == TOKEN_SEMICOLON) {
+            s->span = span_to(p, s->span, advance(p));
+            goto out;
+        }
+        else if(!start_of_expression(p)) {
             expect_diag(p, "an expression", "after 'return'");
             panic(p);
             goto out;
