@@ -148,7 +148,7 @@ exclusive-or-expression ::= and-expression ("^" and-expression)*
 
 and-expression ::= equality-expression ("&" equality-expression)
 
-equality-expression ::= relational-expression (("==" | "!=) relational-expression)*
+equality-expression ::= relational-expression (("==" | "!=") relational-expression)*
 
 relational-expression ::= shift-expression (("<" | ">" | "<=" | ">=") shift-expression)
 
@@ -212,7 +212,7 @@ struct-or-union ::= "struct" | "union"
 
 struct-union-declaration ::= (specifier-qualifier struct-declarator ";")+
 
-struct-declarator ::= struct-single-declarator ("," struct-signle-declarator)*
+struct-declarator ::= struct-single-declarator ("," struct-single-declarator)*
 
 struct-single-declarator ::= declarator | declarator? ":" constant-expression
 
@@ -220,7 +220,7 @@ enum-specifier ::= "enum" IDENTIFIER? "{" enumerator "}"
 	             | "enum" IDENTIFIER? "{" enumerator "," "}"
 	             | "enum" IDENTIFIER
 
-enumerator ::= enumerator-single ("," enumerator-single)
+enumerator ::= enumerator-single ("," enumerator-single)*
 
 enumerator-single ::= enumeration-constant ("=" constant-expression)?
 

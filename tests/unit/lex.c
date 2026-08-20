@@ -198,13 +198,11 @@ static void test_identifier_underscore_only(void **state) {
 static void test_identifier_after_number(void **state) {
     lex_t lx;
     lex_create(&lx, FILENAME, "123abc");
-    expect_kind(&lx, TOKEN_NUMBER);
-    expect_kind(&lx, TOKEN_IDENT);
+    expect_text(&lx, TOKEN_NUMBER, "123abc");
     expect_kind(&lx, TOKEN_EOF);
 
     lex_create(&lx, FILENAME, "0x1ABCp2foo");
-    expect_kind(&lx, TOKEN_NUMBER);
-    expect_kind(&lx, TOKEN_IDENT);
+    expect_text(&lx, TOKEN_NUMBER, "0x1ABCp2foo");
     expect_kind(&lx, TOKEN_EOF);
 }
 
@@ -326,25 +324,20 @@ static void test_numbers_prefix_with_trailing_non_digit(void **state) {
     lex_t lx;
 
     lex_create(&lx, FILENAME, "0xz");
-    expect_text(&lx, TOKEN_NUMBER, "0x");
-    expect_text(&lx, TOKEN_IDENT, "z");
+    expect_text(&lx, TOKEN_NUMBER, "0xz");
     expect_kind(&lx, TOKEN_EOF);
 
     lex_create(&lx, FILENAME, "0bz");
-    expect_text(&lx, TOKEN_NUMBER, "0b");
-    expect_text(&lx, TOKEN_IDENT, "z");
+    expect_text(&lx, TOKEN_NUMBER, "0bz");
     expect_kind(&lx, TOKEN_EOF);
 }
 
 static void test_numbers_hex_float_prefix_only(void **state) {
     lex_t lx;
 
-    /* 0x without digits but with p exponent - but there's nothing before p */
+    /* 0x without hex digits, p seen as alphabetic char consumed greedily,
+       then + matched as exponent sign (prev is 'p'), then 0 consumed as digit. */
     lex_create(&lx, FILENAME, "0xp+0");
-    /* _numeric sees 0, matches x for hex, consumes no hex digits
-       (p is not a hex digit), then matches '.': no (p != '.'),
-       then _numeric_consume_exp(lx, 'p') - but _peek is 'p', matches,
-       then advances past p, then +, then 0. So the whole thing is consumed. */
     expect_text(&lx, TOKEN_NUMBER, "0xp+0");
     expect_kind(&lx, TOKEN_EOF);
 }
@@ -394,35 +387,28 @@ static void test_float_after_dot_without_digits(void **state) {
 static void test_numbers_exponent_without_digits(void **state) {
     lex_t lx;
 
-    /* 1e (no exponent digits) - should error */
     lex_create(&lx, FILENAME, "1e");
-    /* _numeric_consume_exp sees 'e', advances, _peek is '\0',
-       then ch < '0' || ch > '9' → error. */
-    expect_kind(&lx, TOKEN_ERROR);
+    expect_text(&lx, TOKEN_NUMBER, "1e");
     expect_kind(&lx, TOKEN_EOF);
 
-    /* 1e+ (no exponent digits after sign) */
     lex_create(&lx, FILENAME, "1e+");
-    expect_kind(&lx, TOKEN_ERROR);
+    expect_text(&lx, TOKEN_NUMBER, "1e+");
     expect_kind(&lx, TOKEN_EOF);
 
-    /* 1e- (no exponent digits after sign) */
     lex_create(&lx, FILENAME, "1e-");
-    expect_kind(&lx, TOKEN_ERROR);
+    expect_text(&lx, TOKEN_NUMBER, "1e-");
     expect_kind(&lx, TOKEN_EOF);
 }
 
 static void test_hex_float_exponent_without_digits(void **state) {
     lex_t lx;
 
-    /* 0x1p (no exponent digits) */
     lex_create(&lx, FILENAME, "0x1p");
-    expect_kind(&lx, TOKEN_ERROR);
+    expect_text(&lx, TOKEN_NUMBER, "0x1p");
     expect_kind(&lx, TOKEN_EOF);
 
-    /* 0x1p+ (no exponent digits after sign) */
     lex_create(&lx, FILENAME, "0x1p+");
-    expect_kind(&lx, TOKEN_ERROR);
+    expect_text(&lx, TOKEN_NUMBER, "0x1p+");
     expect_kind(&lx, TOKEN_EOF);
 }
 
