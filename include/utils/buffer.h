@@ -56,7 +56,7 @@ status_t buffer_create(buffer_t *restrict buff, int n);
 /* Pushes a single element to the buffer. */
 status_t buffer_add(buffer_t *restrict buff, void *restrict data);
 
-/* Concatenates a NULL terminated buffer. */
+/* Concatenates a NULL terminated buffer. NULL termination not added. */
 status_t buffer_concat(buffer_t *restrict buff, void *data);
 
 /* Pushes list of elements to the buffer. */
@@ -73,14 +73,16 @@ void *buffer_back(buffer_t *restrict buff);
 
 /* Retrieve buffer pointer and count from structure. */
 /* NOTE: It is always recommended to add a terminator character using
- *   `mcc_buffer_add` while retrieving string type data.
- */
+     `mcc_buffer_add` while retrieving string type data. */
 void *buffer_retrieve(buffer_t *restrict buff, size_t *restrict count);
 
 /* Shrink buffer capacity to fit element count. */
 /* May mess up memory size alignment. Hence, recommended to use when buffer is
- * being returned or data is getting retrieved. */
+   being returned or data is getting retrieved. */
 void buffer_shrink_to_fit(buffer_t *restrict buff);
+
+/* Resets the buffer. */
+void buffer_reset(buffer_t *restrict buff);
 
 /* Migrate buffer to an arena and use arena allocations afterwards. */
 status_t buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena);

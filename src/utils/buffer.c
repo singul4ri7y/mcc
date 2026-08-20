@@ -5,7 +5,7 @@
 
 /* Responsible for exponential growth of capacity (by twice). */
 #define GROW_CAPACITY(x)    ((x) < BUFFER_INIT_CAPACITY ?    \
-    BUFFER_INIT_CAPACITY : (x) * 2)
+    BUFFER_INIT_CAPACITY : (x) << 1)
 
 /* Report memory buffer allocation problem. */
 #define NOMEM(buff, res)                                     \
@@ -66,7 +66,7 @@ out:
     return res;
 }
 
-/* Concatenates a NULL terminated buffer. */
+/* Concatenates a NULL terminated buffer. NULL termination not added. */
 status_t buffer_concat(buffer_t *restrict buff, void *data) {
     status_t res = STATUS_OK;
     NOARG(buff, res);
@@ -166,8 +166,20 @@ out:
     return;
 }
 
+/* Resets the buffer. */
+void buffer_reset(buffer_t *restrict buff) {
+    if(buff == NULL) goto out;
+    buff->count = 0;
+
+out:
+    return;
+}
+
 /* Migrate buffer to an arena and use arena allocations afterwards. */
-status_t buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena) {
+status_t buffer_arena_migrate(
+    buffer_t *restrict buff,
+    arena_t *restrict arena
+) {
     status_t res = STATUS_OK;
     if(buff->data == NULL) {
         res = STATUS_NODATA;
@@ -175,13 +187,17 @@ status_t buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena) 
     }
 
     buff->arena = arena;
-    void *migrated_ptr = arena_strndup(arena, buff->data, buff->count * buff->n);
+    /* There are no elements to migrate, so migration is successful. */
+    if(buff->count == 0) goto out;
+
+    void *migrated_ptr = arena_strndup(arena, buff->data,
+        buff->count * buff->n);
     if(migrated_ptr == NULL) {
         res = STATUS_NOMEM;
         goto out;
     }
 
-    /* Free buffer data as we no longer need it.*/
+    /* Free buffer data as we no longer need it. */
     free(buff->data);
     buff->data = migrated_ptr;
 

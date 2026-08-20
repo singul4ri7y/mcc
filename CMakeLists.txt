@@ -37,7 +37,8 @@ if(MSVC)
         /Zc:preprocessor)
 else()
     add_compile_options(-pedantic -mavx2 -Wall -Wextra
-        -Wformat-security -Wundef -Wuninitialized -Wunused)
+        -Wformat-security -Wundef -Wuninitialized -Wunused
+        -fmacro-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=)
 endif()
 
 # Detect platform type
@@ -151,9 +152,9 @@ if(UNIT_TESTING)
     set(TEST_OUTPUT_DIR "${CMAKE_BINARY_DIR}/tests/unit")
     file(MAKE_DIRECTORY ${TEST_OUTPUT_DIR})
 
-    # Source files for tests (all src/*.c except mcc.c)
+    # Source files for tests (all src/*.c except main.c)
     set(TEST_SOURCE_FILES ${SOURCE_FILES})
-    list(REMOVE_ITEM TEST_SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/mcc.c")
+    list(REMOVE_ITEM TEST_SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.c")
 
     # Unit test files
     file(GLOB_RECURSE TEST_FILES CONFIGURE_DEPENDS "tests/unit/*.c")

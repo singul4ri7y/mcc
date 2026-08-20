@@ -3,14 +3,14 @@
 %compare-strncmp
 %compare-lengths
 %struct-type
-%define lookup-function-name _lex_keyword_lookup
-%define hash-function-name _lex_keyword_hash
+%define lookup-function-name lex_keyword_lookup
+%define hash-function-name lex_keyword_hash
 
-struct _lex_keyword {
+struct lex_keyword {
     const char *name;
-    token_type_t type;
+    tk_t kind;
 };
-typedef struct _lex_keyword _lex_keyword_t;
+typedef struct lex_keyword lex_keyword_t;
 
 %%
 auto,       TOKEN_AUTO

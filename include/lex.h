@@ -3,8 +3,9 @@
 
 #include <stdint.h>
 #include "utils/buffer.h"
+#include "diag.h"
 
-typedef enum token_type {
+enum token_type {
     /* Parentheses and braces. */
     TOKEN_LPAREN = 1,  /* ( */
     TOKEN_RPAREN,      /* ) */
@@ -124,41 +125,56 @@ typedef enum token_type {
     TOKEN_ERROR,       /* invalid token */
     TOKEN_EOF,         /* end of file */
     TOKEN_FOOBAR = 0   /* Unused token for initialization. */
-} token_type_t;
+};
 
-/* Represents source location. */
-typedef struct src_loc {
-    const char *filename;  /* File we are currently at. */
-    int row;
-    int col;
-} src_loc_t;
+/* token_kind_t */
+typedef uint8_t tk_t;
 
-/* Represents a token/lexeme. */
+/* Represents a token/lexeme information. The 'start' of error token represents
+   the index of the lexer diagnostics. */
 typedef struct token {
-    const char *start;
-    token_type_t type;
-    int length;
-    src_loc_t loc;
+    uint64_t start : 56;
+    uint64_t kind : 8;
+    uint64_t row : 24;
+    uint64_t col : 24;
+    uint64_t length : 16;
 } token_t;
+
+/* Holds rest of the token information. As we are following data-oriented
+   approach to construct the compiler, in parser mostly we need to deal
+   with the token kind. In most cases, we do not need access to informations
+   like line numbers, start location etc. Store these information in a separate
+   SoA. */
+typedef struct token_rest {
+    const char *start;
+    src_loc_t loc;
+} token_rest_t;
 
 /* Lexer. */
 typedef struct lex {
     const char *start;
     const char *current;
-    src_loc_t loc;
+    buffer_t *lex_report;  /* diagnostic report for lexer errors */
+    arena_t *arena;
+    int row;
+    int col;
 } lex_t;
 
 
 /* Initialize our lexer. No heap allocation is done. */
 status_t lex_create(
     lex_t *restrict lx,
-    const char *filename, const char *source
+    buffer_t *restrict lex_report, arena_t *restrict arena,
+    const char *source
 );
 
 /* Scan a single token from the lexer. */
 token_t lex_scan_token(lex_t *restrict lx);
 
-/* Scan all the possible tokens and store them in the provided buffer. */
-status_t lex_scan_tokens(lex_t *restrict lx, buffer_t *restrict buff);
+/* Scan all the possible tokens and store them in the provided buffers. */
+status_t lex_scan_tokens(
+    lex_t *restrict lx,
+    buffer_t *restrict kind_buff, buffer_t *restrict rest_buff
+);
 
 #endif  // MCC_LEX_H
