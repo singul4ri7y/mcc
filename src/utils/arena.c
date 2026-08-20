@@ -29,10 +29,13 @@ out:
 /* Create the arena. */
 status_t arena_create(arena_t *restrict arena, size_t region_size) {
     status_t res = STATUS_OK;
+    if(arena == NULL) goto end;
+
     arena->head = NULL;
     arena->tail = NULL;
     arena->region_size = region_size ? region_size : ARENA_DEFAULT_REGION_SIZE;
 
+end:
     return res;
 }
 
@@ -160,6 +163,7 @@ void *arena_realloc(
     }
 
     /* (re)allocate at the start of the region. */
+    offset = 0;
     region->used = offset + total_size;
     ptr = region->data;
 
@@ -229,19 +233,25 @@ out:
 
 /* Reset memory regions in arena. */
 void arena_reset(arena_t *restrict arena) {
+    if(arena == NULL) goto out;
+
     arena_region_t *region = arena->head;
     while(region != NULL) {
         region->used = 0;
         region = region->next;
     }
+
+out:
+    return;
 }
 
 /* Allocate an arena buffer and copy n character of the given string. */
 char *arena_strndup(arena_t *restrict arena, const char *s, size_t n) {
     char *res = NULL;
+    if(arena == NULL) goto out;
     if(n == 0) goto out;
 
-    res = (char *) arena_malloc(arena, n + 1, 1);
+    res = (char *) arena_malloc(arena, n + 1, 8);
     if(res == NULL) goto out;
     memcpy(res, s, n);
     /* Add terminating char. */
@@ -259,6 +269,8 @@ char *arena_strdup(arena_t *restrict arena, const char *s) {
 
 /* Release/destroy/free an arena. */
 void arena_release(arena_t *restrict arena) {
+    if(arena == NULL) goto end;
+
     arena_region_t *region = arena->head;
     while(region != NULL) {
         arena_region_t *next = region->next;
@@ -266,5 +278,10 @@ void arena_release(arena_t *restrict arena) {
         region = next;
     }
 
+    arena->head = NULL;
+    arena->tail = NULL;
     arena->region_size = 0;
+
+end:
+    return;
 }

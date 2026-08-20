@@ -207,6 +207,7 @@ expression ::= assignment-expression ("," assignment-expression)*
 
 TAG:
 struct-or-union-specifier ::= struct-or-union IDENTIFIER? "{" struct-union-declaration "}"
+                            | struct-or-union IDENTIFIER
 
 struct-or-union ::= "struct" | "union"
 
@@ -214,7 +215,8 @@ struct-union-declaration ::= (specifier-qualifier struct-declarator ";")+
 
 struct-declarator ::= struct-single-declarator ("," struct-signle-declarator)*
 
-struct-single-declarator ::= declarator | declarator? ":" constant-expression
+struct-single-declarator ::= declarator
+                           | declarator? ":" constant-expression
 
 enum-specifier ::= "enum" IDENTIFIER? "{" enumerator "}"
 	             | "enum" IDENTIFIER? "{" enumerator "," "}"

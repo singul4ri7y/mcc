@@ -11,13 +11,13 @@
 #define ARENA_DEFAULT_REGION_SIZE    (64 * 1024)
 #endif  // ARENA_DEFAULT_REGION_SIZE
 
-
+/* Helper macros. */
 #define ARENA_ALIGNOF(type)            offsetof(struct { char c; type x; }, x)
-#define ARENA_NEW(arena, type)         (type *) arena_calloc(arena, 1,        \
-    sizeof(type), ARENA_ALIGNOF(type))
-#define ARENA_NEW_N(arena, type, n)    (type *) arena_calloc(arena, n,        \
+#define ARENA_NEW(arena, type)         (type *) arena_calloc((arena), 1,       \
     sizeof(type), ARENA_ALIGNOF(type))
 
+#define ARENA_NEW_N(arena, type, n)    (type *) arena_calloc((arena), (n),     \
+    sizeof(type), ARENA_ALIGNOF(type))
 
 
 /* realloc-ing may move memory to a different location, making allocs from
