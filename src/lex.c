@@ -34,7 +34,7 @@ static token_t error_token(
     lex_t *restrict lx,
     const char *s_fmt, const char *l_fmt, ...
 ) {
-    token_t res;
+    token_t res = { 0 };
     res.kind = TOKEN_FOOBAR;
 
     span_t *error_span = ARENA_NEW(lx->arena, span_t);
@@ -161,8 +161,10 @@ static void skip_whitespaces_and_comments(lex_t *restrict lx) {
                 (void) advance(lx);  /* / */
                 (void) advance(lx);  /* * */
                 while(!is_at_end(lx)) {
-                    if(advance(lx) == '*' && advance(lx) == '/')
+                    if(advance(lx) == '*' && peek(lx) == '/') {
+                        (void) advance(lx);  /* consume closing '/' */
                         break;
+                    }
                 }
             } else goto end;
             break;
@@ -186,7 +188,7 @@ static token_t numeric(lex_t *restrict lx, const char first) {
             match(lx, 'B'));
     }
 
-    char ch, prev;
+    char ch, prev = '\0';
     while((ch = peek(lx))) {
         if(
             (ch >= '0' && ch <= '9') ||
