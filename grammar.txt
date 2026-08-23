@@ -81,10 +81,12 @@ specifier-qualifier ::= type-specifier specifier-qualifier?
 type-name ::= specifier-qualifier abstract-declarator?
 
 
+
 FUNCTION:
 function-specifier ::= "inline"
 
 function-definition ::= declaration-specifier+ declarator declaration* compound-statement
+
 
 
 STATEMENT:
@@ -118,6 +120,8 @@ jump-statement ::= "goto" IDENTIFIER ";"
                  | "continue" ";"
                  | "break" ";"
                  | "return" expression? ";"
+
+
 
 EXPRESSION:
 constant-expression ::= conditional-expression
@@ -203,6 +207,7 @@ assignment-operator ::= "="
 	                  | "^="
 
 expression ::= assignment-expression ("," assignment-expression)*
+
 
 
 TAG:

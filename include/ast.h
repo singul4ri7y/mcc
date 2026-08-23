@@ -32,12 +32,6 @@ typedef enum node_kind {
     NODE_KIND_DECL   /* declarations */
 } node_kind_t;
 
-/* Represents a single AST node. */
-typedef struct node {
-    int span;
-    node_kind_t kind;
-} node_t;
-
 typedef enum initializer_kind {
     INIT_KIND_NONE,
     INIT_KIND_LIST,
@@ -203,6 +197,7 @@ struct direct_declarator {
 };
 
 typedef enum parameter_kind {
+    PARAM_KIND_EMPTY = 0,
     PARAM_KIND_DECL,
     PARAM_KIND_KR_IDENT,
     PARAM_KIND_VARIADIC
@@ -292,6 +287,7 @@ struct stmt {
 
     union {
         expr_t *expr;
+        stmt_t *default_stmt;
 
         struct { block_item_t *blocks; size_t nblocks; } block_stmt;
         struct { expr_t *cond; stmt_t *then; stmt_t *else_then; } if_stmt;

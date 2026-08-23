@@ -15,104 +15,149 @@
 #define UTF8_UPARROW    "\xE2\x86\x91"
 
 
+/* Returns the number of digits in unsigned. */
 static inline int num_digits(uint32_t n){
     int res = 1;
-    if(n >= 1000000000u) res = 10;
-    if(n >= 100000000u)  res = 9;
-    if(n >= 10000000u)   res = 8;
-    if(n >= 1000000u)    res = 7;
-    if(n >= 100000u)     res = 6;
-    if(n >= 10000u)      res = 5;
-    if(n >= 1000u)       res = 4;
-    if(n >= 100u)        res = 3;
-    if(n >= 10u)         res = 2;
+    if(n >= 1000000000u)      res = 10;
+    else if(n >= 100000000u)  res = 9;
+    else if(n >= 10000000u)   res = 8;
+    else if(n >= 1000000u)    res = 7;
+    else if(n >= 100000u)     res = 6;
+    else if(n >= 10000u)      res = 5;
+    else if(n >= 1000u)       res = 4;
+    else if(n >= 100u)        res = 3;
+    else if(n >= 10u)         res = 2;
 
     return res;
 }
 
 /* Renders a single line (1 based). Returns the length of the line. */
-static int line_render(const char *line) {
+static int line_render(
+    const char *line,
+    const char *color,
+    int start, int length
+) {
     const char *newline = strchr(line, '\n');
     int line_length = newline ? (int) (newline - line) : (int) strlen(line);
-    fprintf(stderr, "%.*s", line_length, line);
+
+    /* Uncolored render. */
+    fprintf(stderr, "%.*s", start, line);
+    fprintf(stderr, "%s", color);  /* start coloring */
+
+    /* We got multi-line span, colorize the entire line. */
+    if(length == -1) fprintf(stderr, "%.*s", line_length - start, line + start);
+    /* Color should be at some part of the line. */
+    else {
+        fprintf(stderr, "%.*s", length, line + start);
+        fprintf(stderr, "%s", COLOR_RESET);
+        /* Rest of the line uncolored. */
+        fprintf(stderr, "%.*s", line_length - start - length,
+            line + start + length);
+    }
+
     /* Indicate EOF. */
-    if(newline == NULL) fprintf(stderr, "[EOF]");
+    if(newline == NULL) {
+        /* Colorize [EOF] if being pointed to. */
+        if(start >= line_length) fprintf(stderr, "%s", color);
+        fprintf(stderr, "[EOF]");
+        if(start >= line_length) fprintf(stderr, "%s", COLOR_RESET);
+    }
     putc('\n', stderr);
 
     return line_length;
 }
 
 /* Returns true if span indicates the same location. */
-static bool span_same_loc(span_t *restrict span) {
+static inline bool span_single_tok(span_t *restrict span) {
     return span->start.row == span->end.row &&
         span->start.col == span->end.col;
 }
 
 /* Renders the a single span with relevant line in the source. */
-static void span_render(span_t *restrict span, src_t *restrict src) {
+static void span_render(
+    span_t *restrict span,
+    src_t *restrict src,
+    const char *color
+) {
     /* If there is no span. */
     if(span == NULL) goto end;
-    int gutter = num_digits((uint32_t) span->end.row);
 
+    int gutter = num_digits((uint32_t) span->end.row);
+    bool single = span_single_tok(span);  /* span represent a single token */
+    /* Same line but multi-token span. */
+    bool different = (span->start.row == span->end.row &&
+        span->start.col != span->end.col);
+    /* Span spans multiline. */
+    bool multiline = span->start.row != span->end.row;
+
+    /* Rendering. */
     /* First line. */
     fprintf(stderr, "    %*u | ", gutter, (uint32_t) span->start.row);
-    int len = line_render(src->name_and_content +
-        src->line_offsets[span->start.row - 1]);
+    int len = multiline ? -1 :
+        different ? (span->end.col + span->end.length - span->start.col) :
+            span->start.length;  /* single */
+    len = line_render(
+        src->name_and_content + src->line_offsets[span->start.row - 1],
+        color, span->start.col - 1, len);
 
     /* First span hightlight, space until start of the span column. */
     fprintf(stderr, "    %*s   %*s", gutter, "", span->start.col - 1, "");
-
-    if(span_same_loc(span) && span->start.length == 1) {
-        fprintf(stderr, "%s", UTF8_UPARROW);
+    /* Single character spans. */
+    if(single && span->start.length == 1) {
+        fprintf(stderr, "%s%s%s", color, UTF8_UPARROW, COLOR_RESET);
         /* We are done rendering the span. */
         goto end;
     }
-    fprintf(stderr, "%s", UTF8_LL);
 
+    /* Left bound. */
+    fprintf(stderr, "%s%s%s", color, UTF8_LL, COLOR_RESET);
+
+    /* Now we have three scenarios:
+       1) A single span indicating same token 2) Single line different span,
+       spanning to different tokens and 3) Multi-line span. */
     int upto = 0;
-    /* Now we have three scenarios, 1) A single span 2) Single line different
-       span and 3) Multi-line different span. */
-    if(span_same_loc(span)) {
-        upto = span->start.length - 2;
-        goto hline_render;
-    } else if(
-        span->start.row == span->end.row &&
-        span->start.col != span->end.col
-    ) {
+    if(single) { upto = span->start.length - 2; goto hline_render; }
+    else if(different) {
         upto = span->end.col - span->start.col + span->end.length - 2;
         goto hline_render;
     }
 
-    /* Multi-line different span. */
-    /* Draw hline until the end of the line, including a downard turn to
+    /* Multi-line span. */
+    /* Draw hline until the end of the line followed by a downard turn to
        indicate the span goes to next line. */
-    upto = len - span->start.col - 1;
+    upto = len - span->start.col;
+    fprintf(stderr, "%s", color);
     while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
-    fprintf(stderr, "%s\n", UTF8_UR);
+    fprintf(stderr, "%s%s\n", UTF8_UR, COLOR_RESET);
 
-    /* In case of more than two lines, print ellipsis to indicate that. */
+    /* In case of more than two lines, indicate with line in between. */
     if(span->end.row - span->start.row > 1) {
-        uint32_t middle_line_no = (span->end.row - span->start.row) / 2;
-        middle_line_no += span->start.row;
-        fprintf(stderr, "    %*u |             ...\n", gutter, middle_line_no);
+        uint32_t lines_in_between = span->end.row - span->start.row;
+        uint32_t middle_line_no = (lines_in_between / 2) + span->start.row;
+        const char *plural = lines_in_between > 1 ? "s" : "";
+
+        fprintf(stderr, "    %*u |         <%d line%s skipped in betweeen>\n",
+            gutter, middle_line_no, lines_in_between, plural);
     }
 
     /* Final line. */
+    upto = span->end.col;
     fprintf(stderr, "    %*u | ", gutter, (uint32_t) span->end.row);
-    (void) line_render(src->name_and_content +
-        src->line_offsets[span->end.row - 1]);
+    (void) line_render(
+        src->name_and_content + src->line_offsets[span->end.row - 1],
+        color, 0, upto);
     fprintf(stderr, "    %*s   ", gutter, "");  /* span offset with space */
 
-    upto = span->end.col;
-
 hline_render:
+    fprintf(stderr, "%s", color);
     while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
-    fprintf(stderr, "%s", UTF8_LR);
+    fprintf(stderr, "%s%s", UTF8_LR, COLOR_RESET);
 
 end:
     return;
 }
 
+/* Color strings based on diag_kind_t. */
 static const char *colors[] = {
     [DIAG_HELP]  = COLOR_HELP,
     [DIAG_NOTE]  = COLOR_NOTE,
@@ -133,11 +178,12 @@ static void diag_render(
     src_t *restrict src,
     bool followup
 ) {
+    const char *color = colors[(int) kind];
     /* Use two more spaces for followup diagnostics. */
     if(followup) fprintf(stderr, "  ");
     fprintf(stderr, "  ");
     /* Use color. */
-    fprintf(stderr, "%s", colors[kind]);
+    fprintf(stderr, "%s", color);
 
     if(followup) fprintf(stderr, "%s ", UTF8_BULLET);
     else fprintf(stderr, "%s ", UTF8_DIAMOND);
@@ -152,7 +198,7 @@ static void diag_render(
             (int) span->start.col, summary);
 
         /* Render source lines dictated by span. */
-        span_render(span, src);
+        span_render(span, src, color);
 
         /* span_render() should not drop us to newline. Print the label and go
         to new line. */
@@ -166,8 +212,7 @@ static void diag_render(
 /* Creates a diag_t structure. */
 static status_t diag_create(
     diag_t *restrict diag, arena_t *restrict arena,
-    diag_kind_t kind,
-    span_t *restrict span,
+    diag_kind_t kind, int span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 ) {
@@ -204,8 +249,7 @@ end:
    and label using the same variable argument list. */
 status_t diag_add(
     buffer_t *restrict report, arena_t *restrict arena,
-    diag_kind_t kind,
-    span_t *restrict span,
+    diag_kind_t kind, int span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 ) {
@@ -227,8 +271,7 @@ end:
    argument list. */
 status_t diag_followup(
     buffer_t *restrict report, arena_t *restrict arena,
-    diag_kind_t kind,
-    span_t *restrict span,
+    diag_kind_t kind, int span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 ) {
@@ -252,7 +295,10 @@ end:
 }
 
 /* Renders diagnostics. Returns true in case of errors. */
-bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
+bool diag_dump(
+    buffer_t *restrict report, buffer_t *restrict spans,
+    src_t *restrict src
+) {
     bool res = false;
     if(report->count == 0) goto end;
 
@@ -288,8 +334,11 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
             /* Summary message and label. */
             const char *summary = data;
             const char *label = summary + strlen(summary) + 1;
+            span_t *span = cur->span > 0 ?
+                BUFFER_GET(spans, span_t, cur->span) :
+                NULL;
 
-            diag_render(kind, cur->span, summary, label, src, followup);
+            diag_render(kind, span, summary, label, src, followup);
 
             cur = cur->next;
             followup = true;
@@ -311,11 +360,11 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
         if(had_previous_stat) fprintf(stderr, ", ");
         fprintf(stderr, "%d note%s", notes, notes > 1 ? "s" : "");
     }
-    fprintf(stderr, COLOR_RESET ".\n");
+    fprintf(stderr, COLOR_RESET ".\n\n");
 
     res = errors > 0;
     if(res) {  /* wisdom time! */
-        fprintf(stderr, "\n%s  " COLOR_BOLD "\"%s\"\n" COLOR_RESET, UTF8_EMDASH,
+        fprintf(stderr, "%s  " COLOR_BOLD "\"%s\"\n\n" COLOR_RESET, UTF8_EMDASH,
             fetch_wisdom());
     }
 
