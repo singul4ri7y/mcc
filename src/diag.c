@@ -212,8 +212,7 @@ static void diag_render(
 /* Creates a diag_t structure. */
 static status_t diag_create(
     diag_t *restrict diag, arena_t *restrict arena,
-    diag_kind_t kind,
-    span_t *restrict span,
+    diag_kind_t kind, int span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 ) {
@@ -250,8 +249,7 @@ end:
    and label using the same variable argument list. */
 status_t diag_add(
     buffer_t *restrict report, arena_t *restrict arena,
-    diag_kind_t kind,
-    span_t *restrict span,
+    diag_kind_t kind, int span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 ) {
@@ -273,8 +271,7 @@ end:
    argument list. */
 status_t diag_followup(
     buffer_t *restrict report, arena_t *restrict arena,
-    diag_kind_t kind,
-    span_t *restrict span,
+    diag_kind_t kind, int span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 ) {
@@ -298,7 +295,10 @@ end:
 }
 
 /* Renders diagnostics. Returns true in case of errors. */
-bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
+bool diag_dump(
+    buffer_t *restrict report, buffer_t *restrict spans,
+    src_t *restrict src
+) {
     bool res = false;
     if(report->count == 0) goto end;
 
@@ -334,8 +334,11 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
             /* Summary message and label. */
             const char *summary = data;
             const char *label = summary + strlen(summary) + 1;
+            span_t *span = cur->span > 0 ?
+                BUFFER_GET(spans, span_t, cur->span) :
+                NULL;
 
-            diag_render(kind, cur->span, summary, label, src, followup);
+            diag_render(kind, span, summary, label, src, followup);
 
             cur = cur->next;
             followup = true;
@@ -357,11 +360,11 @@ bool diag_dump(buffer_t *restrict report, src_t *restrict src) {
         if(had_previous_stat) fprintf(stderr, ", ");
         fprintf(stderr, "%d note%s", notes, notes > 1 ? "s" : "");
     }
-    fprintf(stderr, COLOR_RESET ".\n");
+    fprintf(stderr, COLOR_RESET ".\n\n");
 
     res = errors > 0;
     if(res) {  /* wisdom time! */
-        fprintf(stderr, "\n%s  " COLOR_BOLD "\"%s\"\n" COLOR_RESET, UTF8_EMDASH,
+        fprintf(stderr, "%s  " COLOR_BOLD "\"%s\"\n\n" COLOR_RESET, UTF8_EMDASH,
             fetch_wisdom());
     }
 

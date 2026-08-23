@@ -37,19 +37,23 @@ static token_t error_token(
     token_t res = { 0 };
     res.kind = TOKEN_FOOBAR;
 
-    span_t *error_span = ARENA_NEW(lx->arena, span_t);
-    if(error_span == NULL) goto end;
-    error_span->start = (src_loc_t) {
+    /* Prepare error span. */
+    span_t error_span = { 0 };
+    error_span.start = (src_loc_t) {
         .row = lx->row, .col = lx->col,
         .length = (int) (lx->current - lx->start)
     };
     /* Adjust column. */
-    error_span->start.col -= error_span->start.length;
-    error_span->end = error_span->start;
+    error_span.start.col -= error_span.start.length;
+    error_span.end = error_span.start;
+
+    status_t stat = buffer_add(lx->spans, &error_span);
+    if(!STATUS_ISOK(stat)) goto end;
+    int span_idx = (int) lx->spans->count - 1;
 
     va_list va;
     va_start(va, l_fmt);
-    (void) diag_add(lx->lex_report, lx->arena, DIAG_ERR, error_span,
+    (void) diag_add(lx->lex_report, lx->arena, DIAG_ERR, span_idx,
         s_fmt, l_fmt, va);
     va_end(va);
 
@@ -289,10 +293,12 @@ end:
 
 status_t lex_create(
     lex_t *restrict lx,
-    buffer_t *restrict lex_report, arena_t *restrict arena,
+    buffer_t *restrict spans, buffer_t *restrict lex_report,
+    arena_t *restrict arena,
     const char *source
 ) {
     lx->start = lx->current = source;
+    lx->spans = spans;
     lx->lex_report = lex_report;
     lx->arena = arena;
     lx->row = 1;

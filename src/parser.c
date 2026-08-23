@@ -307,7 +307,7 @@ static bool match(parser_t *restrict p, tk_t expected) {
 /* Create a span from a single token. Returns index of span buffer. Returns
    -1 in case of fatal errors. */
 static inline int span_from(parser_t *restrict p, int tk) {
-    span_t span;
+    span_t span = { 0 };
     span.start = span.end = REST(p, tk)->loc;
 
     /* Not being able to create span should be a fatal error because the AST
@@ -380,14 +380,10 @@ static inline void parser_diag(
     if(p->panic_mode) goto end;
     p->had_error = (kind == DIAG_ERR);
 
-    /* Get span. */
-    span_t *span = NULL;
-    if(span_idx > 0) span = BUFFER_GET(p->spans, span_t, span_idx);
-
     va_list va;
     va_start(va, l_fmt);
 
-    (void) diag_add(p->report, p->arena, kind, span, s_fmt, l_fmt, va);
+    (void) diag_add(p->report, p->arena, kind, span_idx, s_fmt, l_fmt, va);
     va_end(va);
 
 end:
@@ -404,10 +400,10 @@ static inline void parser_diag_tk(
     if(p->panic_mode) goto end;
     p->had_error = (kind == DIAG_ERR);
 
-    span_t *span = BUFFER_GET(p->spans, span_t, span_from(p, tk));
+    int span_idx = span_from(p, tk);
     va_list va;
     va_start(va, l_fmt);
-    (void) diag_add(p->report, p->arena, kind, span, s_fmt, l_fmt, va);
+    (void) diag_add(p->report, p->arena, kind, span_idx, s_fmt, l_fmt, va);
     va_end(va);
 
 end:
@@ -424,13 +420,10 @@ static inline void parser_diag_followup(
     if(p->panic_mode) goto end;
     p->had_error = (kind == DIAG_ERR);
 
-    span_t *span = NULL;
-    if(span_idx > 0) span = BUFFER_GET(p->spans, span_t, span_idx);
-
     va_list va;
     va_start(va, l_fmt);
 
-    (void) diag_followup(p->report, p->arena, kind, span, s_fmt, l_fmt, va);
+    (void) diag_followup(p->report, p->arena, kind, span_idx, s_fmt, l_fmt, va);
     va_end(va);
 
 end:
@@ -447,10 +440,10 @@ static inline void parser_diag_followup_tk(
     if(p->panic_mode) goto end;
     p->had_error = (kind == DIAG_ERR);
 
-    span_t *span = BUFFER_GET(p->spans, span_t, span_from(p, tk));
+    int span_idx = span_from(p, tk);
     va_list va;
     va_start(va, l_fmt);
-    (void) diag_followup(p->report, p->arena, kind, span, s_fmt, l_fmt, va);
+    (void) diag_followup(p->report, p->arena, kind, span_idx, s_fmt, l_fmt, va);
     va_end(va);
 
 end:
@@ -546,7 +539,7 @@ static void synchronize_until(
     int paren_depth, brace_depth, square_depth;
     paren_depth = brace_depth = square_depth = 0;  /* never goes below 0 */
 
-    if(!is_at_end(p)) {
+    while(!is_at_end(p)) {
         tk_t kind = TK(p, peek(p));
 
         if(paren_depth == 0 && brace_depth == 0 && square_depth == 0) {
@@ -1117,6 +1110,17 @@ static inline bool start_of_expression(parser_t *restrict p) {
     return get_rule(TK(p, peek(p)))->prefix != NULL;
 }
 
+/* Lends a helping hand based on heuristics of current token. */
+static void expected_expression_help(parser_t *restrict p, int tk) {
+    switch(TK(p, tk)) {
+    case TOKEN_LBRACE:
+        parser_diag_followup_tk(p, DIAG_HELP, tk,
+            "maybe you intented to write a compound expression?",
+            "e.g. (some_type) { initializer-list }");
+        break;
+    }
+}
+
 /* Helper "required an expression for bla bla" error. */
 static inline void require_expression_diag(
     parser_t *restrict p,
@@ -1132,6 +1136,8 @@ static inline void require_expression_diag(
         type, what_for,
         rest->loc.length, rest->start,
         type);
+    /* Help on current token heuristics. */
+    expected_expression_help(p, tk);
 }
 
 /* Creates expr_t in arena and initializes it. */
@@ -1141,9 +1147,8 @@ static expr_t *create_expr(
     int span
 ) {
     expr_t *ex = ARENA_NEW(p->arena, expr_t);
-    if(ex == NULL) {
+    if(ex == NULL)
         parser_fatal_error("failed to create expr structure");
-    }
 
     memset(ex, 0, sizeof(*ex));
     ex->node_kind = NODE_KIND_EXPR;
@@ -1699,7 +1704,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
     int digits_after_exp = 0;
 
     /* To store non-digit separated number. */
-    char *non_digit_separated_num = ARENA_NEW_N(p->arena, char, length);
+    char *non_digit_separated_num = ARENA_NEW_N(p->arena, char, length + 1);
     int count = 0;
 
     /* Greater than this means we might be in suffix land of number. */
@@ -1751,21 +1756,10 @@ static expr_t *p_lit_num(parser_t *restrict p) {
             }
 
             got_dot = true;
-            continue;
         }
 
         /* Exponent for decimals. */
-        if(ch == 'e' || ch == 'E') {
-            if(base == BASE_HEX) {
-                parser_diag(p, DIAG_ERR,
-                    span_literal_introspect(p, span_num, i, 1),
-                    "invalid exponent '%c' in hexadecimal floating-point "
-                    "constant",
-                    "did you mean to use '%c' instead?",
-                    ch, ch == 'e' ? 'p' : 'P');
-                goto followup;
-            }
-
+        else if(ch == 'e' || ch == 'E') {
             if(base == BASE_OCTAL || base == BASE_BINARY) {
                 parser_diag(p, DIAG_ERR,
                     span_literal_introspect(p, span_num, i, 1),
@@ -1784,11 +1778,10 @@ static expr_t *p_lit_num(parser_t *restrict p) {
             }
 
             got_exp = true;
-            continue;
         }
 
         /* Hexadecimal exponent. */
-        if(ch == 'p' || ch == 'P') {
+        else if(ch == 'p' || ch == 'P') {
             if(base == BASE_DECIMAL) {
                 parser_diag(p, DIAG_ERR,
                     span_literal_introspect(p, span_num, i, 1),
@@ -1816,10 +1809,10 @@ static expr_t *p_lit_num(parser_t *restrict p) {
             }
 
             got_exp = true;
-            continue;
         }
 
-        if(!valid_digit_of_base(base, ch)) {
+        /* Digit validation. */
+        else if(!valid_digit_of_base(base, ch)) {
             /* The invalid digit/character might be part of suffix. */
             if(i + 1 >= suffix_zone_length) break;
 
@@ -1847,6 +1840,9 @@ static expr_t *p_lit_num(parser_t *restrict p) {
         /* Insert digit. */
         non_digit_separated_num[count++] = ch;
     }
+
+    /* Terminate. */
+    non_digit_separated_num[count] = '\0';
 
     if(got_exp && digits_after_exp == 0) {
         ch = (base == BASE_HEX) ? 'p' : 'e';
@@ -2406,7 +2402,7 @@ static expr_t *p_lit_ident(parser_t *restrict p) {
 /* Function call. */
 static expr_t *i_call(parser_t *restrict p, expr_t *restrict callee) {
     int lparen = prev(p);
-    expr_t *res = create_expr(p, EXPR_KIND_CALL, callee->span);
+    expr_t *res = create_expr(p, EXPR_KIND_CALL, span_dup(p, callee->span));
     res->span = span_to(p, res->span, lparen);
     res->as.call.callee = callee;
     if(match(p, TOKEN_RPAREN)) goto end;
@@ -2465,7 +2461,7 @@ end:
 /* Buffer/array index. */
 static expr_t *i_index(parser_t *restrict p, expr_t *restrict buff) {
     int lsquare = prev(p);
-    expr_t *res = create_expr(p, EXPR_KIND_INDEX, buff->span);
+    expr_t *res = create_expr(p, EXPR_KIND_INDEX, span_dup(p, buff->span));
     res->span = span_to(p, res->span, lsquare);
     res->as.index.buffer = buff;
 
@@ -2490,7 +2486,7 @@ end:
 
 /* Get a member from a object (and/or object pointer). */
 static expr_t *i_member(parser_t *restrict p, expr_t *restrict obj) {
-    expr_t *res = create_expr(p, EXPR_KIND_MEMBER, obj->span);
+    expr_t *res = create_expr(p, EXPR_KIND_MEMBER, span_dup(p, obj->span));
     int access_tk = prev(p);
     res->as.member.arrow = (TK(p, access_tk) == TOKEN_ARROW);
     res->span = span_to(p, res->span, access_tk);
@@ -2506,7 +2502,7 @@ static expr_t *i_member(parser_t *restrict p, expr_t *restrict obj) {
 
 /* Parses comma expression. */
 static expr_t *i_comma(parser_t *restrict p, expr_t *restrict lhs) {
-    expr_t *res = create_expr(p, EXPR_KIND_COMMA, lhs->span);
+    expr_t *res = create_expr(p, EXPR_KIND_COMMA, span_dup(p, lhs->span));
     int comma = prev(p);
     res->span = span_to(p, res->span, comma);
     res->as.comma.lhs = lhs;
@@ -2526,7 +2522,7 @@ end:
 
 /* Parses ternary conditional ? : operator. */
 static expr_t *i_conditional(parser_t *restrict p, expr_t *restrict cond) {
-    expr_t *res = create_expr(p, EXPR_KIND_COND, cond->span);
+    expr_t *res = create_expr(p, EXPR_KIND_COND, span_dup(p, cond->span));
     int question = prev(p);
     res->span = span_to(p, res->span, question);
     res->as.conditional.cond = cond;
@@ -2557,7 +2553,7 @@ end:
 
 /* Parse binary operator. */
 static expr_t *i_binary(parser_t *restrict p, expr_t *restrict lhs) {
-    expr_t *res = create_expr(p, EXPR_KIND_BINARY, lhs->span);
+    expr_t *res = create_expr(p, EXPR_KIND_BINARY, span_dup(p, lhs->span));
     int op = prev(p);
     res->span = span_to(p, res->span, op);
     res->as.binary.lhs = lhs;
@@ -2604,7 +2600,8 @@ end:
 
 /* Parse postfix operation (++, --). */
 static expr_t *i_postfix(parser_t *restrict p, expr_t *restrict subject) {
-    expr_t *res = create_expr(p, EXPR_KIND_POST_INC, subject->span);
+    expr_t *res = create_expr(p, EXPR_KIND_POST_INC,
+        span_dup(p, subject->span));
     res->as.inner = subject;
 
     int postfix = prev(p);
@@ -2619,10 +2616,11 @@ static expr_t *i_postfix(parser_t *restrict p, expr_t *restrict subject) {
 
 /* Parse assignment expressions. */
 static expr_t *i_assign(parser_t *restrict p, expr_t *lhs) {
-    expr_t *res = create_expr(p, EXPR_KIND_ASSIGN, lhs->span);
+    expr_t *res = create_expr(p, EXPR_KIND_ASSIGN, span_dup(p, lhs->span));
+    int op = prev(p);
+    res->span = span_to(p, res->span, op);
     res->as.assign.lhs = lhs;
 
-    int op = prev(p);
     tk_t op_type = TK(p, prev(p));
     switch(op_type) {
     case TOKEN_ASGN:    res->as.assign.kind = ASSIGN_KIND_ASGN; break;
@@ -2676,6 +2674,9 @@ static expr_t *pratt_driver(parser_t *restrict p, prec_t precedence) {
             "'%.*s' is not a start of a valid expression",
             "expected an expression here",
             rest->loc.length, rest->start);
+        /* Help based on current token heuristics. */
+        expected_expression_help(p, tk);
+
         /* There might be unparsed expression later on, panic to let the caller
            know. */
         panic(p);
@@ -3921,10 +3922,15 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
     int left_paren = 0;
     expr_t *expr = NULL;
     stmt_t *stmt = NULL;
+
     /* Used in for loop desugaring. */
+    status_t stat = STATUS_OK;
+    buffer_t outer_items = { 0 };
+    buffer_t inner_items = { 0 };
     stmt_t step = { 0 };
     stmt_t body = { 0 };
     stmt_t while_stmt = { 0 };
+
     switch(kind) {
     case TOKEN_LBRACE:
         parse_block_statement(p, s, true);
@@ -4221,8 +4227,7 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
         /* The syntactic desuraged 'for' uses the "block statement" part of
            AST. So, this will be used as outer block where we store declaration
            (or expression) and the while loop. */
-        buffer_t outer_items;
-        status_t stat = BUFFER_CREATE(&outer_items, block_item_t);
+        stat = BUFFER_CREATE(&outer_items, block_item_t);
         if(!STATUS_ISOK(stat)) {
             parser_fatal_error("failed to create buffer for outer block in "
                                "'for' loop syntactic desugaring");
@@ -4325,7 +4330,6 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
         stmt_t *inner_block = create_stmt(p);
         init_stmt(inner_block, STMT_KIND_BLOCK, -1);
 
-        buffer_t inner_items;
         stat = BUFFER_CREATE(&inner_items, block_item_t);
         if(!STATUS_ISOK(stat)) {
             parser_fatal_error("failed to create buffer for inner block in "
@@ -4335,6 +4339,12 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
         push_block_item_stmt(&inner_items, &body);  /* loop body */
         push_block_item_stmt(&inner_items, &step);  /* step */
 
+        /* Migrate and retrieve while loop block. */
+        stat = buffer_arena_migrate(&inner_items, p->arena);
+        if(!STATUS_ISOK(stat)) {
+            parser_fatal_error("failed to migrate inner block items buffer "
+                               "during 'for' loop syntactic desugaring");
+        }
         inner_block->as.block_stmt.blocks = (block_item_t *) buffer_retrieve(
             &inner_items, &inner_block->as.block_stmt.nblocks);
 
@@ -4344,6 +4354,12 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
         while_stmt.as.while_stmt.loop = inner_block;
 
         push_block_item_stmt(&outer_items, &while_stmt);
+        /* Migrate and retrieve outer block. */
+        stat = buffer_arena_migrate(&outer_items, p->arena);
+        if(!STATUS_ISOK(stat)) {
+            parser_fatal_error("failed to migrate inner block items buffer "
+                               "during 'for' loop syntactic desugaring");
+        }
         /* Use the block statement data-structure to store the desugared
            loop. */
         s->as.block_stmt.blocks = (block_item_t *) buffer_retrieve(&outer_items,
@@ -4513,9 +4529,6 @@ static void parse_external_declaration(
     if(had_declaration_failure)
         synchronize_declaration(p);
 
-    /* If declaration is not function, we are done. */
-    if(d->kind != DECL_KIND_FUNC) goto end;
-
     /* K&R style functions. */
     int tk = peek(p);
     if(start_of_type_name(p, tk)) {
@@ -4533,7 +4546,7 @@ static void parse_external_declaration(
         status_t stat = BUFFER_CREATE(&old_style_param_buff, parameter_t);
         if(!STATUS_ISOK(stat)) {
             parser_fatal_error("failed to create buffer to store K&R style"
-                "parameter declarations");
+                               "parameter declarations");
         }
 
         parse_kr_parameter_declarations(p, &old_style_param_buff);
@@ -4542,8 +4555,8 @@ static void parse_external_declaration(
 
         stat = buffer_arena_migrate(&old_style_param_buff, p->arena);
         if(!STATUS_ISOK(stat)) {
-            parser_fatal_error("failed to migrate K&R parameter declaration"
-                " buffer to arena");
+            parser_fatal_error("failed to migrate K&R parameter declaration "
+                               "buffer to arena");
         }
 
         size_t count = 0;
@@ -4566,15 +4579,13 @@ static void parse_external_declaration(
             body = ARENA_NEW(p->arena, stmt_t);
             if(body == NULL) {
                 parser_fatal_error("failed to allocate memory to store "
-                    "function body");
+                                   "function body");
             }
 
             d->as.func.body = body;
         } else body = &stmt;
 
         parse_block_statement(p, body, false);
-        synchronize_until(p, false, (tk_t []) { TOKEN_RBRACE,
-            (tk_t) 0x00 /* NULL */ });
         (void) scope_pop(p);
     }
 
@@ -4616,9 +4627,9 @@ status_t parser_reload(
     p->report = report;
     p->spans = spans;
 
-    if(p->tk_kind) free(p->tk_kind);
-    if(p->tk_rest) free(p->tk_rest);
-    if(p->lex_report) free(p->lex_report);
+    if(p->tk_kind)    { free(p->tk_kind); p->tk_kind = NULL; }
+    if(p->tk_rest)    { free(p->tk_rest); p->tk_rest = NULL; }
+    if(p->lex_report) { free(p->lex_report); p->lex_report = NULL; }
 
     buffer_t tk_kind_buff;
     res = BUFFER_CREATE(&tk_kind_buff, tk_t);
@@ -4640,9 +4651,14 @@ status_t parser_reload(
     }
 
     lex_t lex;
-    res = lex_create(&lex, &lex_report_buff, p->arena, source);
+    res = lex_create(&lex, &lex_report_buff, spans, p->arena, source);
     if(!STATUS_ISOK(res)) {
         parser_fatal_error("could not initiate lexical analysis");
+
+        /* Cleaup and exit. */
+        buffer_release(&tk_kind_buff);
+        buffer_release(&tk_rest_buff);
+        buffer_release(&lex_report_buff);
         goto end;
     }
 

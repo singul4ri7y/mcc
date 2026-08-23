@@ -154,6 +154,7 @@ typedef struct token_rest {
 typedef struct lex {
     const char *start;
     const char *current;
+    buffer_t *spans;       /* for storing constructed spans */
     buffer_t *lex_report;  /* diagnostic report for lexer errors */
     arena_t *arena;
     int row;
@@ -164,7 +165,8 @@ typedef struct lex {
 /* Initialize our lexer. No heap allocation is done. */
 status_t lex_create(
     lex_t *restrict lx,
-    buffer_t *restrict lex_report, arena_t *restrict arena,
+    buffer_t *restrict spans, buffer_t *restrict lex_report,
+    arena_t *restrict arena,
     const char *source
 );
 
