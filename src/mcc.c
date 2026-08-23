@@ -105,6 +105,7 @@ ahh_fuck:
         strerror(errno));
 
 ok:
+    fclose(file);
     free((void *) absolute_path);
 }
 
@@ -115,29 +116,34 @@ status_t driver(compile_ctx_t *restrict cctx) {
     status_t res = STATUS_OK;
 
     /* Arena is one of the most important piece of this software. */
-    arena_t arena;
-    if(!STATUS_ISOK(arena_create(&arena, ARENA_DEFAULT_REGION_SIZE)))
+    arena_t arena = { 0 };
+    res = arena_create(&arena, ARENA_DEFAULT_REGION_SIZE);
+    if(!STATUS_ISOK(res))
         death_completes_life("failed to create arena, abort.");
 
     /* Buffer to store all the diagnostics. */
-    buffer_t report;
-    if(!STATUS_ISOK(BUFFER_CREATE(&report, diag_t))) {
+    buffer_t report = { 0 };
+    res = BUFFER_CREATE(&report, diag_t);
+    if(!STATUS_ISOK(res)) {
         death_completes_life("failed to create report buffer to store "
                              "diagnostcs, abort.");
     }
 
-    buffer_t decls;
-    if(!STATUS_ISOK(BUFFER_CREATE(&decls, decl_t))) {
+    buffer_t decls = { 0 };
+    res = BUFFER_CREATE(&decls, decl_t);
+    if(!STATUS_ISOK(res)) {
         death_completes_life("failed to create external declaration buffer, "
                              "abort.");
     }
 
-    buffer_t spans;
-    if(!STATUS_ISOK(BUFFER_CREATE(&spans, span_t)))
+    buffer_t spans = { 0 };
+    res = BUFFER_CREATE(&spans, span_t);
+    if(!STATUS_ISOK(res))
         death_completes_life("failed to create buffer to store spans, abort.");
 
-    parser_t parser;
-    if(!STATUS_ISOK(parser_create(&parser, &arena)))
+    parser_t parser = { 0 };
+    res = parser_create(&parser, &arena);
+    if(!STATUS_ISOK(res))
         death_completes_life("failed to create parser, abort.");
 
     /* Main compilation loop. */
@@ -164,14 +170,14 @@ status_t driver(compile_ctx_t *restrict cctx) {
 
         /* Print AST stage. */
         if(cctx->flags.stage == STAGE_AST) {
-            diag_dump(&report, &src);
+            diag_dump(&report, &spans, &src);
             ast_dump_mc_translation_unit(&decls);
             goto end;
         }
 
         /* If compiler generates warnings and/or notes, it's still a successful
            compilation. So, dump reports if there is any. */
-        if(report.count != 0) diag_dump(&report, &src);
+        if(report.count != 0) diag_dump(&report, &spans, &src);
         source_file += strlen(source_file) + 1;
     }
 

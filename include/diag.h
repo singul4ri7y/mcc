@@ -45,7 +45,7 @@ typedef struct diag {
     /* Single byte diag_kind_t + summary + '\0' + label + '\0'. */
     void *data;
     struct diag *next;  /* followup diagnostics */
-    span_t *span;
+    int span;  /* index in the span table/buffer */
 } diag_t;
 
 /* Create and add diagnostic to report buffer. Formatting used in both summary
@@ -53,7 +53,7 @@ typedef struct diag {
 status_t diag_add(
     buffer_t *restrict report, arena_t *restrict arena,
     diag_kind_t kind,
-    span_t *restrict span,
+    int span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 );
@@ -64,12 +64,15 @@ status_t diag_add(
 status_t diag_followup(
     buffer_t *restrict report, arena_t *restrict arena,
     diag_kind_t kind,
-    span_t *restrict span,
+    int span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 );
 
 /* Renders diagnostics. Returns true in case of errors. */
-bool diag_dump(buffer_t *restrict report, src_t *restrict src);
+bool diag_dump(
+    buffer_t *restrict report, buffer_t *restrict spans,
+    src_t *restrict src
+);
 
 #endif  // MCC_DIAG_H
