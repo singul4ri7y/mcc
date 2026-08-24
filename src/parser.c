@@ -344,7 +344,7 @@ static inline int span_to(parser_t *restrict p, int span_idx, int tk) {
 static inline int span_dup(parser_t *restrict p, int span_idx) {
     span_t *span = BUFFER_GET(p->spans, span_t, span_idx);
     span_t dup;
-    memcpy(&dup, span, sizeof(span_t));
+    (void) memcpy(&dup, span, sizeof(span_t));
 
     /* Push to span buffer. */
     if(!STATUS_ISOK(buffer_add(p->spans, &dup)))
@@ -1715,7 +1715,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
     i += (base == BASE_HEX) || (base == BASE_BINARY) ? 2 : 0;
 
     /* Copy prefix. */
-    memmove(non_digit_separated_num, src, i * sizeof(char));
+    (void) memmove(non_digit_separated_num, src, i * sizeof(char));
     count += i;
 
     for(; i < length; i++) {
@@ -4703,14 +4703,9 @@ status_t parse_mc_translation_unit(
 
     scope_push(p);  /* new global scope. */
 
-    /* Initialize the buffer. */
-    res = BUFFER_CREATE(decls, decl_t);
-    if(!STATUS_ISOK(res))
-        parser_fatal_error("could not create external declaration buffer");
-
     /* Parse global declarations. */
     while(!is_at_end(p)) {
-        decl_t d;
+        decl_t d = { 0 };
         parse_external_declaration(p, &d);
         if(FAILED_CONSTRUCT(p)) {
             synchronize_external_declaration(p);

@@ -55,16 +55,23 @@ void *arena_realloc(
 
     /* Minimum alignment should always be followed of respective
        architecture. Also, alignment should be always a power of 2. */
-    if(align < (int) sizeof(void *) || align > 128 || (align & (align - 1)) != 0)
-        align = sizeof(void *);
+    if(
+        align < (int) sizeof(void *) ||
+        align > 128 ||
+        (align & (align - 1)) != 0
+    ) { align = sizeof(void *); }
 
     void *ptr = NULL;  /* Stores original result pointer. */
     size_t offset = 0;  /* Region offset where the result allocation starts. */
     arena_region_t *region = (arena_region_t *) arena->head;
     size_t total_size = size + align + ARENA_METADATA;
-    /* Previous size if realloc(). */
-    size_t orig_size = 0;
+    /* Previous size and align if realloc(). */
     uint64_t size_and_align = 0;
+    size_t orig_size = 0;
+    int orig_align = 0;
+    /* Used to check whether we share the same offset in the region. */
+    size_t region_offset = 0;
+
     /* New allocation, basically arena_malloc(). */
     if(buff == NULL) {
         /* See if we can allocate in current regions. */
@@ -88,11 +95,11 @@ void *arena_realloc(
         region = ((arena_region_t **) buff)[-3];
         offset = ((size_t *) buff)[-2];
         size_and_align = ((uint64_t *) buff)[-1];
-        int orig_align = (int) (size_and_align & ALIGNMENT_MASK);
+        orig_align = (int) (size_and_align & ALIGNMENT_MASK);
         orig_size = (size_t) ((size_and_align >> SIZE_SHIFT) &
             SIZE_MASK);
         /* Used to check whether we share the same offset in the region. */
-        size_t region_offset = region->used - orig_size - orig_align -
+        region_offset = region->used - orig_size - orig_align -
             ARENA_METADATA;
 
         /* Memory alignemnt should be same as orignal allocation. */
@@ -149,9 +156,15 @@ void *arena_realloc(
     if(total_size > capacity)
         capacity = total_size;
 
-    region = create_new_region(capacity);
-    if(region == NULL)
+    arena_region_t *new_region = create_new_region(capacity);
+    if(new_region == NULL)
         goto end;
+
+    /* Successful allocation, now it's safe to reclaim the old tail slot if we
+       are reallocating. */
+    if(buff != NULL && offset == region_offset)
+        region->used -= orig_size + orig_align + ARENA_METADATA;
+    region = new_region;
 
     /* Linked list init. */
     if(arena->head == NULL) {
@@ -191,7 +204,7 @@ inject_metadata:
     ((uint64_t *) res)[-1] = size_and_align;
 
     if(buff != NULL && res != buff)
-        memmove(res, buff, size < orig_size ? size : orig_size);
+        (void) memmove(res, buff, size < orig_size ? size : orig_size);
 
 end:
     return res;
@@ -253,7 +266,7 @@ char *arena_strndup(arena_t *restrict arena, const char *s, size_t n) {
 
     res = (char *) arena_malloc(arena, n + 1, 8);
     if(res == NULL) goto out;
-    memcpy(res, s, n);
+    (void) memcpy(res, s, n);
     /* Add terminating char. */
     res[n] = '\0';
 
