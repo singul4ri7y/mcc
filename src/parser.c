@@ -219,29 +219,34 @@ static parse_rule_t *get_rule(tk_t kind) {
     return &rules[kind];
 }
 
-/* Peek nth index excluding error token. Takes relative index, returns absolute
-   index to the token pool. */
+/* Peek nth index excluding error token. The token pool is treated as if there
+   are no error tokens. Relative indexing is supported. */
 static int peek_n(parser_t *restrict p, int n) {
-    bool going_backwards = (n < 0);
-    n += p->pos;
-    /* Negative indexing. */
-    if(n < 0) n += p->count;
-    /* Exceeding token boundaries. EOF. */
-    if(n < 0 || n >= p->count) goto end;
+    int idx = p->pos;
+    int step = (n > 0) ? 1 : -1;
 
-    /* Ignore error tokens. The peek_n() pretends that the error tokens do
-       not exist. */
-    while(n > 0 && n < p->count) {
-        if(TK(p, n) != TOKEN_ERROR) goto end;
-        (void) (going_backwards ? n-- : n++);
+    /* Current token might sit on an error token. Skip to next valid token
+       by only moving forward. */
+    while(idx < p->count && TK(p, idx) == TOKEN_ERROR) ++idx;
+
+    int skip = (n >= 0) ? n : -n;
+    int last_valid_token = idx;
+    while(skip) {
+        /* We are at the boundary. */
+        if(idx == 0 || idx == p->count - 1) {
+            idx = last_valid_token;  /* might be EOF */
+            break;
+        }
+
+        idx += step;
+        tk_t kind = TK(p, idx);
+        if(kind != TOKEN_ERROR) {
+            skip--;
+            last_valid_token = idx;
+        }
     }
 
-    /* If we are not at the end processing error tokens. */
-    if(TK(p, n) == TOKEN_ERROR && n >= p->count)
-        n = p->count - 1;
-
-end:
-    return n;
+    return idx;
 }
 
 /* Helper functions on top of _peek_n(). */
@@ -279,8 +284,10 @@ static int advance(parser_t *restrict p) {
     res = non_racist_peek(p);
     /* Report error tokens. */
     while(TK(p, res) == TOKEN_ERROR) {
-        diag_t lex_diag = p->lex_report[(uint64_t) REST(p, res)->start];
-        if(!STATUS_ISOK(buffer_add(p->report, &lex_diag)))
+        const diag_t *lex_diag = &p->lex_report[(uint64_t) REST(p, res)->start];
+
+        status_t stat = buffer_add(p->report, lex_diag);
+        if(!STATUS_ISOK(stat))
             parser_fatal_error("failed to push lex error diagnostic");
 
         (void) p->pos++;
@@ -1402,7 +1409,7 @@ static void parse_initializer(
 
                 continue;
             }
-            item.span = span_to(p, item.span, item.designation->span);
+            item.span = span_combine(p, item.span, item.designation->span);
         }
 
         parse_initializer(p, &item.init);
@@ -4651,7 +4658,7 @@ status_t parser_reload(
     }
 
     lex_t lex;
-    res = lex_create(&lex, &lex_report_buff, spans, p->arena, source);
+    res = lex_create(&lex, spans, &lex_report_buff, p->arena, source);
     if(!STATUS_ISOK(res)) {
         parser_fatal_error("could not initiate lexical analysis");
 

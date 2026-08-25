@@ -10,6 +10,8 @@
    region where the memory was allocated, region offset and the size of the
    allocation (7 bytes) and alignment (1 bytes). */
 #define ARENA_METADATA    (sizeof(void *) + sizeof(size_t) + sizeof(uint64_t))
+/* We store 7-byte size in the metadata. */
+#define ARENA_SIZE_MAX    (size_t) 0x00FFFFFFFFFFFFFF
 
 
 /* malloc() based region creation. */
@@ -51,7 +53,7 @@ void *arena_realloc(
     /* Invalid use of realloc. */
     if(buff == NULL && size == 0) goto end;
     /* ralloc use as free. But we don't free in arenas. */
-    if(size == 0) goto end;
+    if(size == 0 || size > ARENA_SIZE_MAX) goto end;
 
     /* Minimum alignment should always be followed of respective
        architecture. Also, alignment should be always a power of 2. */
@@ -120,7 +122,8 @@ void *arena_realloc(
         }
 
         /* When size is extended. */
-        /* If no further allocation happened and current buffer can be extended. */
+        /* If no further allocation happened and current buffer can be
+           extended. */
         if(
             (offset == region_offset) &&
             (region_offset + total_size <= region->capacity)
@@ -194,7 +197,8 @@ calc_addr:
        bitwise and-ing ~(align - 1) will chop off all the LSBs before the power
        of 2 bit, leaving only the power of 2 bit (if there is any) and the
        MSBs. */
-    res = (void *) (((uintptr_t) ptr + ARENA_METADATA + align - 1) & ~(align - 1));
+    res = (void *) (((uintptr_t) ptr + ARENA_METADATA + align - 1) &
+        ~(align - 1));
 
 inject_metadata:
     ((arena_region_t **) res)[-3] = region;  /* allocated region */

@@ -334,7 +334,7 @@ bool diag_dump(
             /* Summary message and label. */
             const char *summary = data;
             const char *label = summary + strlen(summary) + 1;
-            span_t *span = cur->span > 0 ?
+            span_t *span = cur->span >= 0 ?
                 BUFFER_GET(spans, span_t, cur->span) :
                 NULL;
 
