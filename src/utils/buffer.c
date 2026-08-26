@@ -2,7 +2,6 @@
 #include <string.h>
 #include "utils/buffer.h"
 #include "status.h"
-#include "utils/arena.h"
 
 
 /* Responsible for exponential growth of capacity (by twice). */
@@ -13,9 +12,6 @@
 #define NOARG(arg, res, label)    \
     if(arg == NULL) { res = STATUS_NOARG; goto label; }
 
-/* Guard for 'buff->n'. */
-#define GUARDn(n, res, label)    \
-    if(n <= 0) { res = STATUS_INVARG; goto label; }
 
 
 /* Default buffer reallocator. Uses C realloc() or arena_realloc() based on
@@ -51,7 +47,7 @@ end:
 status_t buffer_create(buffer_t *restrict buff, int n) {
     status_t res = STATUS_OK;
     NOARG(buff, res, out);
-    GUARDn(n, res, out);
+    if(n <= 0) { res = STATUS_INVARG; goto out; }
 
     memset(buff, 0, sizeof(*buff));
     /* Initial allocation. */
@@ -70,10 +66,9 @@ out:
 }
 
 /* Pushes a single element to the buffer. */
-status_t buffer_add(buffer_t *restrict buff, void *restrict data) {
+status_t buffer_add(buffer_t *restrict buff, const void *data) {
     status_t res = STATUS_OK;
     NOARG(buff, res, out);
-    GUARDn(buff->n, res,  out);
 
     /* Increase buffer capacity if need be. */
     if(buff->count + 1 > buff->capacity) {
@@ -81,7 +76,7 @@ status_t buffer_add(buffer_t *restrict buff, void *restrict data) {
         if(!STATUS_ISOK(res)) goto out;
     }
 
-    memcpy((char *) buff->data + (buff->count * buff->n), data, buff->n);
+    (void) memcpy((char *) buff->data + (buff->count * buff->n), data, buff->n);
     buff->count++;
 
 out:
@@ -89,10 +84,9 @@ out:
 }
 
 /* Concatenates a NULL terminated buffer. NULL termination not added. */
-status_t buffer_concat(buffer_t *restrict buff, void *data) {
+status_t buffer_concat(buffer_t *restrict buff, const void *data) {
     status_t res = STATUS_OK;
     NOARG(buff, res, out);
-    GUARDn(buff->n, res,  out);
 
     /* Think of the buffer as a pure string buffer not taking termination
        element/character into account. */
@@ -104,7 +98,7 @@ status_t buffer_concat(buffer_t *restrict buff, void *data) {
     }
 
     /* Copy as pure string buffer. */
-    memcpy((char *) buff->data + (buff->count * buff->n), data,
+    (void) memcpy((char *) buff->data + (buff->count * buff->n), data,
         count * buff->n);
     buff->count += count;
 
@@ -113,10 +107,12 @@ out:
 }
 
 /* Pushes list of elements to the buffer. */
-status_t buffer_append(buffer_t *restrict buff, void *data, size_t count) {
+status_t buffer_append(
+    buffer_t *restrict buff, const void *data,
+    size_t count
+) {
     status_t res = STATUS_OK;
     NOARG(buff, res, out);
-    GUARDn(buff->n, res,  out);
 
     /* Keep increasing buffer until it's OK. */
     while(buff->count + count > buff->capacity) {
@@ -124,7 +120,7 @@ status_t buffer_append(buffer_t *restrict buff, void *data, size_t count) {
         if(!STATUS_ISOK(res)) goto out;
     }
 
-    memcpy((char *) buff->data + (buff->count * buff->n), data,
+    (void) memcpy((char *) buff->data + (buff->count * buff->n), data,
         count * buff->n);
     buff->count += count;
 
@@ -135,7 +131,7 @@ out:
 /* Get element data denoted by index. */
 void *buffer_get(buffer_t *restrict buff, int index) {
     void *res = NULL;
-    if(buff == NULL || buff->n <= 0) goto out;
+    if(buff == NULL) goto out;
 
     if(index < 0)
         index += (int) buff->count;
@@ -181,7 +177,7 @@ out:
 
 /* Shrink buffer capacity to fit element count. */
 void buffer_shrink_to_fit(buffer_t *restrict buff) {
-    if(buff == NULL || buff->n <= 0) goto out;
+    if(buff == NULL) goto out;
 
     /* Special edge case, free memory if we have no elements. */
     if(buff->count == 0) {
@@ -217,19 +213,20 @@ status_t buffer_arena_migrate(
     status_t res = STATUS_OK;
     NOARG(buff, res, out);
     NOARG(arena, res, out);
-    GUARDn(buff->n, res,  out);
 
-    void *migrated_ptr = arena_strndup(arena, buff->data,
-        buff->count * buff->n);
-    /* arena_strndup() might return NULL if size is 0. */
+    void *migrated_ptr = arena_calloc(arena, buff->count, buff->n, 0);
+    /* arena_calloc() might return NULL if size is 0. */
     if(buff->count != 0 && migrated_ptr == NULL) {
         res = STATUS_NOMEM;
         goto out;
     }
 
+    /* Copy out data. */
+    (void) memmove(migrated_ptr, buff->data, buff->count * buff->n);
+
     /* Free buffer data as we no longer need it (if we are not arena
        allocated). */
-    if(buff->arena == NULL)
+    if(buff->arena == NULL)  /* no need to free arena buffer */
         free(buff->data);
     buff->arena = arena;
     buff->data = migrated_ptr;

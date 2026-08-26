@@ -193,7 +193,7 @@ static void test_arena_malloc_store_data(void **state) {
     assert_non_null(p);
 
     const char *msg = "hello arena";
-    memcpy(p, msg, strlen(msg) + 1);
+    (void) memcpy(p, msg, strlen(msg) + 1);
     assert_string_equal(p, msg);
 
     arena_release(&a);
@@ -374,7 +374,7 @@ static void test_shrink_preserves_data(void **state) {
     char *p = (char *)arena_malloc(&a, 128, 8);
     assert_non_null(p);
     const char *msg = "hello arena shrink test";
-    memcpy(p, msg, strlen(msg) + 1);
+    (void) memcpy(p, msg, strlen(msg) + 1);
 
     char *q = (char *)arena_realloc(&a, p, 48, 8);
     assert_ptr_equal(p, q);
@@ -452,7 +452,7 @@ static void test_grow_in_place_preserves_data(void **state) {
     char *p = (char *)arena_malloc(&a, 64, 8);
     assert_non_null(p);
     const char *msg = "data to preserve through growth";
-    memcpy(p, msg, strlen(msg) + 1);
+    (void) memcpy(p, msg, strlen(msg) + 1);
 
     char *q = (char *)arena_realloc(&a, p, 256, 8);
     assert_ptr_equal(p, q);
@@ -489,7 +489,7 @@ static void test_grow_requires_move_preserves_data(void **state) {
     char *p = (char *)arena_malloc(&a, 48, 8);
     assert_non_null(p);
     const char *msg = "data must survive relocation";
-    memcpy(p, msg, strlen(msg) + 1);
+    (void) memcpy(p, msg, strlen(msg) + 1);
 
     /* Fill the rest of the region */
     void *fill = arena_malloc(&a, 128, 8);
@@ -880,7 +880,7 @@ static void test_arena_strndup_n_greater_than_len(void **state) {
     arena_create(&a, 0);
 
     char buf[20];
-    memcpy(buf, "hi\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 18);
+    (void) memcpy(buf, "hi\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 18);
     strcpy(buf, "hi");
 
     char *s = arena_strndup(&a, buf, 10);

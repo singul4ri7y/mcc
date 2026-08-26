@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(MCC VERSION 0.1.0 LANGUAGES C)
 
-# For compiling perfect keyword lookup hash for lexer
+# For compiling perfect O(1) keyword lookup table for lexer
 find_program(GPERF gperf REQUIRED)
 
 # Set C standard
@@ -20,7 +20,8 @@ if(build_type STREQUAL "debug")
 elseif(build_type STREQUAL "release")
     message(STATUS "Configuring Release mode")
 else()
-    message(FATAL_ERROR "CMAKE_BUILD_TYPE unrecognized - ${build_type}, available: Debug, Release")
+    message(FATAL_ERROR "CMAKE_BUILD_TYPE unrecognized - ${build_type}, \
+        available: Debug, Release")
 endif()
 
 # Compiler warnings and other flags
@@ -82,9 +83,12 @@ if(build_type STREQUAL "debug")
     target_compile_definitions(mcc PRIVATE MCC_BUILD_DEBUG)
 
     if(MSVC)
-        target_compile_options(mcc PRIVATE /Od /Zi /RTC1 /MDd)
+        target_compile_options(mcc PRIVATE /Od /Zi /RTC1 /MDd
+            /fsanitize=address)
     else()
-        target_compile_options(mcc PRIVATE -g -O0)
+        target_compile_options(mcc PRIVATE -g -O0 -fsanitize=address
+            -fsanitize=leak -fno-omit-frame-pointer)
+        target_link_options(mcc PRIVATE -fsanitize=address -fsanitize=leak)
     endif()
 else()
     target_compile_definitions(mcc PRIVATE MCC_BUILD_RELEASE)
@@ -92,7 +96,7 @@ else()
     if(MSVC)
         target_compile_options(mcc PRIVATE /O2 /Oi /GL /MD)
     else()
-        target_compile_options(mcc PRIVATE -O3)
+        target_compile_options(mcc PRIVATE -O3 -fomit-frame-pointer)
     endif()
 endif()
 
@@ -117,16 +121,19 @@ function(add_mcc_test TEST_FILE TEST_OUTPUT_DIR TEST_SOURCE_FILES)
     get_filename_component(TEST_DIR ${REL_SOURCE_PATH} DIRECTORY)
 
     # Create test binary
-    add_executable(${TEST_NAME} ${TEST_FILE} ${TEST_SOURCE_FILES} ${KEYWORDS_INC})
+    add_executable(${TEST_NAME} ${TEST_FILE} ${TEST_SOURCE_FILES}
+        ${KEYWORDS_INC})
 
     # Set include
-    target_include_directories(${TEST_NAME} PRIVATE "include/" ${KEYWORDS_INC_DIR})
+    target_include_directories(${TEST_NAME} PRIVATE "include/"
+        ${KEYWORDS_INC_DIR})
 
     # link to cmocka
     target_link_libraries(${TEST_NAME} PRIVATE cmocka::cmocka)
 
     # Set test output directory
-    set_target_properties(${TEST_NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}")
+    set_target_properties(${TEST_NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY
+        "${TEST_OUTPUT_DIR}")
 
     # Enable address sanitizer and silent unused parameter error
     if(MSVC)
@@ -136,7 +143,7 @@ function(add_mcc_test TEST_FILE TEST_OUTPUT_DIR TEST_SOURCE_FILES)
         target_link_options(${TEST_NAME} PRIVATE /fsanitize=address)
     else()
         target_compile_options(${TEST_NAME} PRIVATE -fsanitize=address
-            -fno-omit-frame-pointer -Wno-unused-parameter)
+            -fsanitize=leak -fno-omit-frame-pointer -Wno-unused-parameter)
         target_link_options(${TEST_NAME} PRIVATE -fsanitize=address)
     endif()
 
