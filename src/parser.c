@@ -219,32 +219,18 @@ static parse_rule_t *get_rule(tk_t kind) {
     return &rules[kind];
 }
 
-/* Peek nth index excluding error token. The token pool is treated as if there
-   are no error tokens. Relative indexing is supported. */
+/* Peek nth index excluding error token. Relative indexing is supported. */
 static int peek_n(parser_t *restrict p, int n) {
-    int idx = p->pos;
-    int step = (n > 0) ? 1 : -1;
+    int idx = p->count - 1;  /* EOF */
 
-    /* Current token might sit on an error token. Skip to next valid token
-       by only moving forward. */
-    while(idx < p->count && TK(p, idx) == TOKEN_ERROR) ++idx;
+    /* Relative index. */
+    n += p->pos;
 
-    int skip = (n >= 0) ? n : -n;
-    int last_valid_token = idx;
-    while(skip) {
-        /* We are at the boundary. */
-        if(idx == 0 || idx == p->count - 1) {
-            idx = last_valid_token;  /* might be EOF */
-            break;
-        }
-
-        idx += step;
-        tk_t kind = TK(p, idx);
-        if(kind != TOKEN_ERROR) {
-            skip--;
-            last_valid_token = idx;
-        }
-    }
+    /* Negative index. */
+    if(n < 0) n += p->count;
+    /* Index validation. */
+    if(n < 0) idx = 0;
+    else if(n < p->count) idx = n;
 
     return idx;
 }
@@ -257,46 +243,10 @@ static bool check(parser_t *restrict p, tk_t kind) {
 }
 static bool is_at_end(parser_t *restrict p) { return check(p, TOKEN_EOF); }
 
-/* Fight racism against error tokens. */
-static int non_racist_peek(parser_t *restrict p) {
-    int tok_idx;
-    if(p->pos >= p->count) {
-        tok_idx = p->count - 1;  /* eof */
-        goto out;
-    }
-
-    tok_idx = p->pos;
-
-out:
-    return tok_idx;
-}
-
-/* Non-racist variant of is_at_end() used in advance(). */
-static bool non_racist_is_at_end(parser_t *restrict p) {
-    return TK(p, non_racist_peek(p)) == TOKEN_EOF;
-}
-
 /* Advance by one token. Returns consumed token index. */
 static int advance(parser_t *restrict p) {
-    int res = p->count - 1;  /* eof */
-    if(non_racist_is_at_end(p)) goto end;
-
-    res = non_racist_peek(p);
-    /* Report error tokens. */
-    while(TK(p, res) == TOKEN_ERROR) {
-        const diag_t *lex_diag = &p->lex_report[(uint64_t) REST(p, res)->start];
-
-        status_t stat = buffer_add(p->report, lex_diag);
-        if(!STATUS_ISOK(stat))
-            parser_fatal_error("failed to push lex error diagnostic");
-
-        (void) p->pos++;
-        res = non_racist_peek(p);
-    }
-    /* Fine if we get past no. of tokens, boundaries are checked in check(). */
-    (void) p->pos++;
-
-end:
+    int res = peek(p);
+    if(!is_at_end(p)) (void) p->pos++;
     return res;
 }
 
@@ -4603,11 +4553,16 @@ end:
 
 
 /* Initialize/create the parser. */
-status_t parser_create(parser_t *restrict p, arena_t *restrict arena) {
+status_t parser_create(
+    parser_t *restrict p,
+    compile_ctx_t *restrict cctx,
+    arena_t *restrict arena
+) {
     status_t res = STATUS_OK;
     if(p == NULL) { res = STATUS_INVARG; goto out; }
 
     memset(p, 0, sizeof(*p));
+    p->cctx = cctx;
     p->arena = arena;
 
     /* Initialize scopes. */
@@ -4636,7 +4591,6 @@ status_t parser_reload(
 
     if(p->tk_kind)    { free(p->tk_kind); p->tk_kind = NULL; }
     if(p->tk_rest)    { free(p->tk_rest); p->tk_rest = NULL; }
-    if(p->lex_report) { free(p->lex_report); p->lex_report = NULL; }
 
     buffer_t tk_kind_buff;
     res = BUFFER_CREATE(&tk_kind_buff, tk_t);
@@ -4650,22 +4604,14 @@ status_t parser_reload(
             "information");
     }
 
-    buffer_t lex_report_buff;
-    res = BUFFER_CREATE(&lex_report_buff, diag_t);
-    if(!STATUS_ISOK(res)) {
-        parser_fatal_error("could not allocate buffer for lexical analysis "
-            "report");
-    }
-
     lex_t lex;
-    res = lex_create(&lex, spans, &lex_report_buff, p->arena, source);
+    res = lex_create(&lex, spans, report, p->arena, source);
     if(!STATUS_ISOK(res)) {
         parser_fatal_error("could not initiate lexical analysis");
 
         /* Cleaup and exit. */
         buffer_release(&tk_kind_buff);
         buffer_release(&tk_rest_buff);
-        buffer_release(&lex_report_buff);
         goto end;
     }
 
@@ -4678,10 +4624,8 @@ status_t parser_reload(
        at this point. */
     size_t count = 0;
     p->tk_kind = (tk_t *) buffer_retrieve(&tk_kind_buff, &count);
-    p->count = (int) count;
-
     p->tk_rest = (token_rest_t *) buffer_retrieve(&tk_rest_buff, NULL);
-    p->lex_report = (diag_t *) buffer_retrieve(&lex_report_buff, NULL);
+    p->count   = (int) count;
 
     /* Reset parser state. */
     p->pos = 0;
@@ -4744,11 +4688,9 @@ void parser_release(parser_t *restrict p) {
         /* Free tokens and diagnostic reports. */
         free(p->tk_kind);
         free(p->tk_rest);
-        free(p->lex_report);
 
         p->tk_kind = NULL;
         p->tk_rest = NULL;
-        p->lex_report = NULL;
         p->count = p->pos = 0;
 
         /* Release all scopes. */
