@@ -2,11 +2,13 @@
 #define MCC_PARSER_H
 
 #include <stdbool.h>
+#include "mcc.h"
 #include "utils/buffer.h"
 #include "lex.h"
 
 
 typedef struct parser {
+    compile_ctx_t *cctx;
     arena_t *arena;
     tk_t *tk_kind;
     token_rest_t *tk_rest;    /* rest of the token info */
@@ -14,7 +16,6 @@ typedef struct parser {
     int pos;                  /* current token position. */
     buffer_t *report;
     buffer_t *spans;          /* buffer to hold spans */
-    diag_t *lex_report;
     buffer_t scopes;
     unsigned int panic_mode : 1;
     unsigned int had_error : 1;
@@ -22,7 +23,11 @@ typedef struct parser {
 
 
 /* Initialize/create the parser. */
-status_t parser_create(parser_t *restrict p, arena_t *restrict arena);
+status_t parser_create(
+    parser_t *restrict p,
+    compile_ctx_t *restrict cctx,
+    arena_t *restrict arena
+);
 
 /* (Re)loads the parser with source tokens, error report buff and new scope
    buffer. */
