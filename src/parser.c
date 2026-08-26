@@ -341,6 +341,7 @@ static inline int span_to(parser_t *restrict p, int span_idx, int tk) {
     return span_idx;
 }
 
+/* Duplicate a span and add to the buffer */
 static inline int span_dup(parser_t *restrict p, int span_idx) {
     span_t *span = BUFFER_GET(p->spans, span_t, span_idx);
     span_t dup;
@@ -362,8 +363,8 @@ static inline int span_literal_introspect(
     span_t *span = BUFFER_GET(p->spans, span_t, new_span);
 
     /* We are inside the literal. */
-    span->start.col += i;
-    span->start.length = length;
+    span->start.col += i;           // i := how many characters into the literal
+    span->start.length = length;    // length: =  how wide is the span into the literal
     span->end.col += i;
     span->end.length = length;
     return new_span;

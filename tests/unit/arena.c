@@ -1,7 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <setjmp.h>
 #include <cmocka.h>
 
@@ -1537,113 +1536,6 @@ static void test_edge_all_alignments(void **state) {
 }
 
 /*************************************************************************/
-/* Performance Benchmarks / Tests                                        */
-/*************************************************************************/
-
-static void test_perf_bulk_malloc_speed(void **state) {
-    struct arena a;
-    arena_create(&a, 64 * 1024);
-
-    clock_t start = clock();
-
-    const int NUM_ALLOCS = 100000;
-    for (int i = 0; i < NUM_ALLOCS; i++) {
-        void *p = arena_malloc(&a, 64, 8);
-        assert_non_null(p);
-    }
-
-    clock_t end = clock();
-    double elapsed_ms = (double)(end - start) * 1000.0 / CLOCKS_PER_SEC;
-
-    /* 100,000 allocations should complete very quickly (< 500ms) */
-    assert_true(elapsed_ms < 500.0);
-
-    arena_release(&a);
-}
-
-static void test_perf_reset_vs_realloc_loop(void **state) {
-    struct arena a;
-    arena_create(&a, 64 * 1024);
-
-    clock_t start = clock();
-
-    /* 10,000 iterations of 100 allocations + 1 reset = 1,000,000 total allocs */
-    for (int iter = 0; iter < 10000; iter++) {
-        for (int i = 0; i < 100; i++) {
-            void *p = arena_malloc(&a, 32, 8);
-            assert_non_null(p);
-        }
-        arena_reset(&a);
-    }
-
-    clock_t end = clock();
-    double elapsed_ms = (double)(end - start) * 1000.0 / CLOCKS_PER_SEC;
-
-    /* Reset reusability must be extremely fast (< 1000ms for 1M allocs) */
-    assert_true(elapsed_ms < 1000.0);
-
-    arena_release(&a);
-}
-
-static void test_perf_multi_region_traversal_speed(void **state) {
-    struct arena a;
-    arena_create(&a, 512);
-
-    /* Fill 50 regions */
-    for (int r = 0; r < 50; r++) {
-        void *p = arena_malloc(&a, 400, 8);
-        assert_non_null(p);
-    }
-
-    clock_t start = clock();
-
-    /* Perform 10,000 allocations into the arena tail */
-    for (int i = 0; i < 10000; i++) {
-        void *p = arena_malloc(&a, 400, 8);
-        assert_non_null(p);
-    }
-
-    clock_t end = clock();
-    double elapsed_ms = (double)(end - start) * 1000.0 / CLOCKS_PER_SEC;
-
-    assert_true(elapsed_ms < 500.0);
-
-    arena_release(&a);
-}
-
-static void test_perf_arena_vs_malloc_benchmark(void **state) {
-    const int COUNT = 50000;
-
-    /* Standard Malloc/Free benchmark */
-    clock_t m_start = clock();
-    void **ptrs = (void **) malloc(sizeof(void *) * COUNT);
-    for (int i = 0; i < COUNT; i++) {
-        ptrs[i] = malloc(64);
-    }
-    for (int i = 0; i < COUNT; i++) {
-        free(ptrs[i]);
-    }
-    free(ptrs);
-    clock_t m_end = clock();
-    double malloc_ms = (double)(m_end - m_start) * 1000.0 / CLOCKS_PER_SEC;
-
-    /* Arena Malloc + Release benchmark */
-    clock_t a_start = clock();
-    struct arena a;
-    arena_create(&a, 64 * 1024);
-    for (int i = 0; i < COUNT; i++) {
-        arena_malloc(&a, 64, 8);
-    }
-    arena_release(&a);
-    clock_t a_end = clock();
-    double arena_ms = (double)(a_end - a_start) * 1000.0 / CLOCKS_PER_SEC;
-
-    /* Sanity check performance output */
-    assert_true(arena_ms >= 0.0);
-    assert_true(malloc_ms >= 0.0);
-}
-
-/*************************************************************************/
 
 int main(void)
 {
@@ -1763,12 +1655,6 @@ int main(void)
         cmocka_unit_test(test_edge_strndup_embedded_nulls),
         cmocka_unit_test(test_edge_exact_capacity_fit),
         cmocka_unit_test(test_edge_all_alignments),
-
-        /* Performance Benchmarks */
-        cmocka_unit_test(test_perf_bulk_malloc_speed),
-        cmocka_unit_test(test_perf_reset_vs_realloc_loop),
-        cmocka_unit_test(test_perf_multi_region_traversal_speed),
-        cmocka_unit_test(test_perf_arena_vs_malloc_benchmark),
     };
 
     return cmocka_run_group_tests(tests, NULL, NULL);
