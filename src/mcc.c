@@ -72,12 +72,13 @@ static void prepare_src(
 ) {
     memset(src, 0, sizeof(*src));
 
+    FILE *file = NULL;
     const char *absolute_path = get_absolute_path_of_file(filepath);
     if(absolute_path == NULL) goto ahh_fuck;
     /* Save as filename. */
     src->name = arena_strdup(arena, absolute_path);
 
-    FILE *file = fopen(absolute_path, "r");
+    file = fopen(absolute_path, "r");
     if(file == NULL) goto ahh_fuck;
 
     /* Get source size. */
@@ -217,7 +218,7 @@ status_t compile_ctx_create(compile_ctx_t *restrict cctx) {
     if(cctx == NULL) { res = STATUS_NOARG; goto out; }
 
     memset(cctx, 0, sizeof(*cctx));
-    cctx->flags.std = STD_C99;
+    cctx->flags.std = STD_MC27;
     /* By default go all the way upto linking stage. */
     cctx->flags.stage = STAGE_LINK;
 

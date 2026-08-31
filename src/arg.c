@@ -72,8 +72,9 @@ arg_status_t parse_args(int argc, char *argv[], compile_ctx_t *restrict cctx) {
     arg_status_t res = ARG_STATUS_OK;
 
     /* Buffer to store input files. */
-    buffer_t src_files;
-    if(!STATUS_ISOK(BUFFER_CREATE(&src_files, char))) goto ahh_shit;
+    buffer_t src_files = { 0 };
+    status_t stat = BUFFER_CREATE(&src_files, char);
+    if(!STATUS_ISOK(stat)) goto ahh_shit;
 
     int i = 1;
     int srcs = 0;
@@ -117,9 +118,18 @@ arg_status_t parse_args(int argc, char *argv[], compile_ctx_t *restrict cctx) {
 
         /* We had a match. */
         if(match) continue;
+        /* Not an argument type. Every arguments strings are more or less
+           guaranteed to have size of at least 1. */
+        if(argument[0] == '-') {
+            arg_err("invalid argument " COLOR_BOLD "'%s'" COLOR_RESET
+                ", abort.", argument);
+            buffer_release(&src_files);
+            res = ARG_STATUS_ERROR;
+            goto ok;
+        }
 
         /* Otherwise it's a source file. */
-        status_t stat = buffer_concat(&src_files, (void *) argument);
+        stat = buffer_concat(&src_files, (void *) argument);
         if(!STATUS_ISOK(stat))
             goto ahh_shit;
 
@@ -225,7 +235,8 @@ static int cb_std(
     else if(!strcmp(std, "mc27"))
         cctx->flags.std = STD_MC27;
     else {
-        arg_err("invalid C standard '%s', abort.", std);
+        arg_err("invalid C standard " COLOR_BOLD "'%s'" COLOR_RESET ", abort.",
+            std);
         res = -1;
     }
 

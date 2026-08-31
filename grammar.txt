@@ -37,7 +37,11 @@ parameter ::= parameter-declaration ("," parameter-declaration)*
 
 identifier-as-parameter ::= IDENTIFIER ("," IDENTIFIER)*
 
-parameter-declaration ::= declaration-specifier? (declarator | abstract-declarator)
+parameter-declaration ::= declaration-specifier? parameter-declarator
+
+parameter-declarator ::= declarator
+                       | declarator "=" initializer
+                       | abstract-declarator
 
 abstract-declarator ::= pointer* direct-abstract-declarator
 
