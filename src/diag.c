@@ -113,6 +113,13 @@ static int line_render(
 
     /* We got multi-line span, colorize the entire line. */
     if(length == -1) fprintf(stderr, "%.*s", line_length - start, line + start);
+    /* Indicate EOF. */
+    else if(newline == NULL) {
+        /* Colorize [EOF] if being pointed to. */
+        if(start >= line_length) fprintf(stderr, "%s", color);
+        fprintf(stderr, "[EOF]");
+        if(start >= line_length) fprintf(stderr, "%s", COLOR_RESET);
+    }
     /* Color should be at some part of the line. */
     else {
         fprintf(stderr, "%.*s", length, line + start);
@@ -120,14 +127,6 @@ static int line_render(
         /* Rest of the line uncolored. */
         fprintf(stderr, "%.*s", line_length - start - length,
             line + start + length);
-    }
-
-    /* Indicate EOF. */
-    if(newline == NULL) {
-        /* Colorize [EOF] if being pointed to. */
-        if(start >= line_length) fprintf(stderr, "%s", color);
-        fprintf(stderr, "[EOF]");
-        if(start >= line_length) fprintf(stderr, "%s", COLOR_RESET);
     }
     putc('\n', stderr);
 
@@ -198,8 +197,8 @@ static void span_render(
     fprintf(stderr, "%s%s\n", UTF8_UR, COLOR_RESET);
 
     /* In case of more than two lines, indicate with line in between. */
-    if(span->end.row - span->start.row > 1) {
-        uint32_t lines_in_between = span->end.row - span->start.row;
+    if(span->end.row - span->start.row - 1 > 1) {
+        uint32_t lines_in_between = span->end.row - span->start.row - 1;
         uint32_t middle_line_no = (lines_in_between / 2) + span->start.row;
         const char *plural = lines_in_between > 1 ? "s" : "";
 
@@ -208,11 +207,12 @@ static void span_render(
     }
 
     /* Final line. */
-    upto = span->end.col;
+    len = span->end.col + span->end.length - 1;  /* column is 1 char ahead */
+    upto = len - 1;
     fprintf(stderr, "    %*u | ", gutter, (uint32_t) span->end.row);
     (void) line_render(
         src->content + src->line_offsets[span->end.row - 1],
-        color, 0, upto);
+        color, 0, len);
     fprintf(stderr, "    %*s   ", gutter, "");  /* span offset with space */
 
 hline_render:
@@ -378,7 +378,7 @@ bool diag_dump(
     int *indicies = malloc(count * sizeof(int));
     if(indicies == NULL) {
         death_completes_life("failed to allocate memory for merge sort "
-            "indicies during diag_dump(), abort.");
+                             "indicies during diag_dump(), abort.");
     }
     for(int i = 0; i < (int) count; i++) indicies[i] = i;
 
@@ -386,7 +386,7 @@ bool diag_dump(
     int *buff = malloc(count * sizeof(int));  /* should suffice */
     if(buff == NULL) {
         death_completes_life("failed to allocate memory for merge sort "
-            "temporary buffer during diag_dump(), abort.");
+                             "temporary buffer during diag_dump(), abort.");
     }
     /* Now sort. */
     msort(raw_report, raw_spans, indicies, buff, 0, (int) count - 1);

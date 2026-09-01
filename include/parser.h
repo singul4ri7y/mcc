@@ -8,7 +8,6 @@
 
 
 typedef struct parser {
-    compile_ctx_t *cctx;
     arena_t *arena;
     tk_t *tk_kind;
     token_rest_t *tk_rest;    /* rest of the token info */
@@ -19,6 +18,7 @@ typedef struct parser {
     buffer_t scopes;
     unsigned int panic_mode : 1;
     unsigned int had_error : 1;
+    unsigned int std : 4;
 } parser_t;
 
 
