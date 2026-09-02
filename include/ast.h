@@ -178,7 +178,7 @@ struct direct_declarator {
 
     union {
         const char *ident;
-        declarator_t paren;
+        declarator_t *paren;
 
         struct {
             type_quals_t quals;
@@ -207,8 +207,9 @@ struct parameter {
     parameter_kind_t kind;
     int span;
     decl_spec_t decl_spec;
-    declarator_t declarator;
-    const char *name;  /* for K&R definition. */
+    declarator_t *declarator;
+    initializer_t *intializer;
+    const char *name;
 };
 
 /* A single enumeration item. */
@@ -222,20 +223,21 @@ typedef struct enum_item {
 typedef struct struct_union_field {
     int span;
     decl_spec_t spec;
-    declarator_t declarator;
+    declarator_t *declarator;
     expr_t *bit_width;  /* constant expression */
 } struct_union_field_t;
 
-/* Initialized declarator, aka declarator = expression. */
+/* Initialized declarator, aka declarator = intializer. */
 typedef struct init_declarator {
     int span;
-    declarator_t declarator;
+    declarator_t *declarator;
     initializer_t init;
 } init_declarator_t;
 
 typedef enum decl_kind {
     DECL_KIND_EMPTY,    /* no declaration, e.g. just a semicolon, ; */
-    DECL_KIND_OBJ,      /* object type declarations, e.g. typedef unsigned x */
+    DECL_KIND_TYPE,     /* typedef types or tags */
+    DECL_KIND_OBJ,      /* object type declarations, e.g. unsigned x */
     DECL_KIND_FUNC,     /* function declarations */
 } decl_kind_t;
 
@@ -251,7 +253,7 @@ typedef struct decl {
         init_declarator_t *init_decls;
 
         struct {
-            declarator_t declarator;
+            declarator_t *declarator;
             parameter_t *old_style_decl;
             stmt_t *body;
         } func;
@@ -319,7 +321,7 @@ struct block_item {
 typedef struct type_name {
     int span;
     decl_spec_t spec;
-    declarator_t abstract_declarator;
+    declarator_t *abstract_declarator;
 } type_name_t;
 
 typedef enum literal_kind {

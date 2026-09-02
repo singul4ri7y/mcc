@@ -34,9 +34,6 @@ static token_t error_token(
     lex_t *restrict lx,
     const char *s_fmt, const char *l_fmt, ...
 ) {
-    token_t res = { 0 };
-    res.kind = TOKEN_FOOBAR;
-
     /* Prepare error span. */
     span_t error_span = { 0 };
     error_span.start = (src_loc_t) {
@@ -53,15 +50,12 @@ static token_t error_token(
 
     va_list va;
     va_start(va, l_fmt);
-    (void) diag_add(lx->lex_report, lx->arena, DIAG_ERR, span_idx,
+    (void) diag_add(lx->report, lx->arena, DIAG_ERR, span_idx,
         s_fmt, l_fmt, va);
     va_end(va);
 
-    res.start = lx->lex_report->count - 1;  /* diag index */
-    res.kind = TOKEN_ERROR;
-
 end:
-    return res;
+    return (token_t) { .kind = TOKEN_ERROR };
 }
 
 /* Are we at the end of the source? */
@@ -231,9 +225,9 @@ static token_t char_(lex_t *restrict lx) {
     /* Consume the characters for, e.g. U'\u2323'. */
     while((ch = peek(lx)) != '\'' && !is_at_end(lx)) {
         if(ch == '\n') {
-            token = error_token(lx, "unterminated character literal at the end "
-                                    "of the line",
-                                    "expected termination character \"'\" here");
+            token = error_token(lx,
+                "unterminated character literal at the end of the line",
+                "expected termination character \"'\" here");
             goto end;
         }
 
@@ -243,8 +237,9 @@ static token_t char_(lex_t *restrict lx) {
     }
 
     if(is_at_end(lx)) {
-        token = error_token(lx, "unterminated character literal at the end",
-                                "expected termination character  \"'\" here");
+        token = error_token(lx,
+            "unterminated character literal at the end",
+            "expected termination character  \"'\" here");
         goto end;
     }
 
@@ -264,9 +259,9 @@ static token_t string(lex_t *restrict lx) {
     /* Consume string characters. */
     while((ch = peek(lx)) != '"' && !is_at_end(lx)) {
         if(ch == '\n') {
-            token = error_token(lx, "unterminated string literal at the end "
-                                    "of the line",
-                                    "expected termination character '\"' here");
+            token = error_token(lx,
+                "unterminated string literal at the end of the line",
+                "expected termination character '\"' here");
             goto end;
         }
 
@@ -276,8 +271,9 @@ static token_t string(lex_t *restrict lx) {
     }
 
     if(is_at_end(lx)) {
-        token = error_token(lx, "unterminated string literal at the end",
-                                "expected termination character '\"' here");
+        token = error_token(lx,
+            "unterminated string literal at the end",
+            "expected termination character '\"' here");
         goto end;
     }
 
@@ -293,13 +289,13 @@ end:
 
 status_t lex_create(
     lex_t *restrict lx,
-    buffer_t *restrict spans, buffer_t *restrict lex_report,
+    buffer_t *restrict spans, buffer_t *restrict report,
     arena_t *restrict arena,
     const char *source
 ) {
     lx->start = lx->current = source;
     lx->spans = spans;
-    lx->lex_report = lex_report;
+    lx->report = report;  /* lexical analysis report for error tokens */
     lx->arena = arena;
     lx->row = 1;
     lx->col = 1;
@@ -520,9 +516,12 @@ status_t lex_scan_tokens(
     token_t token = { 0 };
     do {
         token = lex_scan_token(lx);
-
         tk_t kind = token.kind;
-        token_rest_t rest;
+        /* Ignore error tokens, as they are already reported in diagnostics. */
+        if(kind == TOKEN_ERROR)
+            continue;
+
+        token_rest_t rest = { 0 };
         rest.start = (const char *) (uint64_t) token.start;
         rest.loc = (src_loc_t) {
             .row = token.row,

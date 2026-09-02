@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include "arg.h"
 #include "diag.h"
+#include "mcc.h"
 #include "utils/buffer.h"
 
 /* Return 0 -> reconnaissance argument, exit the compiler.
@@ -14,8 +15,9 @@ typedef int (*callback_fn)(int i, int argc, char *argv[],
     compile_ctx_t *restrict cctx);
 
 typedef struct opt {
-    /* Long option + '\0' + short option + '\0' + argument info + '\0' */
-    const char *name;
+    const char *l_name;
+    const char *s_name;
+    const char *arg_info;
     const char *desc;  /* argument description */
     callback_fn cb;
 } opt_t;
@@ -34,6 +36,10 @@ static int cb_ast(
     int i, int argc, char *argv[],
     compile_ctx_t *restrict cctx
 );
+static int cb_std(
+    int i, int argc, char *argv[],
+    compile_ctx_t *restrict cctx
+);
 
 
 /* Argument errors. */
@@ -44,15 +50,19 @@ static void arg_err(const char *fmt, ...) {
     va_start(va, fmt);
     vfprintf(stderr, fmt, va);
     va_end(va);
+
+    putc('\n', stderr);
 }
 
 
 /* Arguments table. */
 // TODO: Maybe use hashmap in the future.
 static opt_t opts[] = {
-    { "--help\0-h\0\0",          "Display this information", cb_help },
-    { "--output\0-o\0[file]\0",  "Set output file", cb_out },
-    { "--ast\0-a\0\0",           "Print AST and exit", cb_ast }
+    { "--help",   "-h",  NULL,         "Display this information", cb_help },
+    { "--output", "-o",  "[file]",     "Set output file",          cb_out  },
+    { "--ast",    "-a",  NULL,         "Print AST and exit",       cb_ast  },
+    { "--std=",   "-s=", "[standard]",
+      "Use given C standard, available 'c99' and 'mc27'",          cb_std  }
 };
 static int nopts = (int) sizeof(opts) / sizeof(opt_t);
 
@@ -62,8 +72,9 @@ arg_status_t parse_args(int argc, char *argv[], compile_ctx_t *restrict cctx) {
     arg_status_t res = ARG_STATUS_OK;
 
     /* Buffer to store input files. */
-    buffer_t src_files;
-    if(!STATUS_ISOK(BUFFER_CREATE(&src_files, char))) goto ahh_shit;
+    buffer_t src_files = { 0 };
+    status_t stat = BUFFER_CREATE(&src_files, char);
+    if(!STATUS_ISOK(stat)) goto ahh_shit;
 
     int i = 1;
     int srcs = 0;
@@ -75,18 +86,23 @@ arg_status_t parse_args(int argc, char *argv[], compile_ctx_t *restrict cctx) {
         for(int j = 0; j < nopts; j++) {
             opt_t opt = opts[j];
 
-            /* Long match. */
-            int long_length = (int) strlen(opt.name);
-            if(arg_len == long_length && !strcmp(argument, opt.name)) {
+            /* Long name match. */
+            int long_length = (int) strlen(opt.l_name);
+            if(
+                arg_len >= long_length &&
+                !memcmp(argument, opt.l_name, long_length)
+            ) {
                 match = true;
                 i = opt.cb(i, argc, argv, cctx);
                 break;
             }
 
             /* Short match. */
-            const char *short_name = opt.name + long_length + 1;
-            int short_length = (int) strlen(short_name);
-            if(arg_len == short_length && !strcmp(argument, short_name)) {
+            int short_length = (int) strlen(opt.s_name);
+            if(
+                arg_len >= short_length &&
+                !memcmp(argument, opt.s_name, short_length)
+            ) {
                 match = true;
                 i = opt.cb(i, argc, argv, cctx);
                 break;
@@ -102,13 +118,25 @@ arg_status_t parse_args(int argc, char *argv[], compile_ctx_t *restrict cctx) {
 
         /* We had a match. */
         if(match) continue;
+        /* Not an argument type. Every arguments strings are more or less
+           guaranteed to have size of at least 1. */
+        if(argument[0] == '-') {
+            arg_err("invalid argument " COLOR_BOLD "'%s'" COLOR_RESET
+                ", abort.", argument);
+            buffer_release(&src_files);
+            res = ARG_STATUS_ERROR;
+            goto ok;
+        }
 
         /* Otherwise it's a source file. */
-        if(!STATUS_ISOK(buffer_concat(&src_files, (void *) argument)))
+        stat = buffer_concat(&src_files, (void *) argument);
+        if(!STATUS_ISOK(stat))
             goto ahh_shit;
+
         /* Add termination character '\0'. */
         char tc = '\0';
-        if(!STATUS_ISOK(buffer_add(&src_files, &tc))) goto ahh_shit;
+        stat = buffer_add(&src_files, &tc);
+        if(!STATUS_ISOK(stat)) goto ahh_shit;
         srcs++;
 
         i++;
@@ -139,18 +167,21 @@ static int cb_help(
     printf("Options:\n");
 
     for(i = 0; i < nopts; i++) {
-        opt_t opt = opts[i];
-        int long_length = strlen(opt.name);
-        const char *short_name = opt.name + long_length + 1;
-        const char *arg_desc = opt.name + long_length + strlen(short_name) + 2;
+        const opt_t *opt = &opts[i];
 
-        char name_with_arg[128];
-        if(*arg_desc != '\0') {
-            snprintf(name_with_arg, sizeof(name_with_arg), "%s %s", opt.name,
-                arg_desc);
-        } else snprintf(name_with_arg, sizeof(name_with_arg), "%s", opt.name);
+        char name_with_arg[128];  /* 128 should suffice */
+        if(opt->arg_info != NULL) {
+            const char *fmt = (opt->l_name[strlen(opt->l_name) - 1] == '=') ?
+                "%s%s" :
+                "%s %s";
 
-        printf("  %-20s %-2s  %s\n", name_with_arg, short_name, opt.desc);
+            snprintf(name_with_arg, sizeof(name_with_arg), fmt, opt->l_name,
+                opt->arg_info);
+        } else {
+            snprintf(name_with_arg, sizeof(name_with_arg), "%s", opt->l_name);
+        }
+
+        printf("  %-20s %-3s  %s\n", name_with_arg, opt->s_name, opt->desc);
     }
     printf("\n");
 
@@ -187,4 +218,27 @@ static int cb_ast(
 
     cctx->flags.stage = STAGE_AST;
     return i + 1;
+}
+
+/* --std=, -s= */
+static int cb_std(
+    int i, int argc, char *argv[],
+    compile_ctx_t *restrict cctx
+) {
+    (void) argc;
+
+    int res = i + 1;
+
+    const char *std = strchr(argv[i], '=') + 1;
+    if(!strcmp(std, "c99"))
+        cctx->flags.std = STD_C99;
+    else if(!strcmp(std, "mc27"))
+        cctx->flags.std = STD_MC27;
+    else {
+        arg_err("invalid C standard " COLOR_BOLD "'%s'" COLOR_RESET ", abort.",
+            std);
+        res = -1;
+    }
+
+    return res;
 }

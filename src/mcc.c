@@ -34,15 +34,14 @@ static void compute_lines(src_t *restrict src, arena_t *restrict arena) {
     status_t stat = BUFFER_CREATE(&offset_buff, uint32_t);
     if(!STATUS_ISOK(stat)) goto oh_no;
 
-    /* First line starts from offset 0, which in our case is the length of the
-       filename. */
-    uint32_t i = (uint32_t) strlen(src->name_and_content) + 1;
-    uint32_t total_length = i + (uint32_t) strlen(src->name_and_content + i);
+    /* First line starts from offset 0. */
+    uint32_t i = 0;
+    uint32_t total_length = (uint32_t) strlen(src->content);
     /* First line. */
     stat = buffer_add(&offset_buff, &i);
     if(!STATUS_ISOK(stat)) goto oh_no;
     for(; i < total_length; i++) {
-        if(src->name_and_content[i] == '\n') {
+        if(src->content[i] == '\n') {
             uint32_t line = i + 1;  /* excluding '\n'. */
             stat = buffer_add(&offset_buff, &line);
             if(!STATUS_ISOK(stat)) goto oh_no;
@@ -60,7 +59,7 @@ static void compute_lines(src_t *restrict src, arena_t *restrict arena) {
 
 oh_no:
     death_completes_life("failed to compute lines for source '%s', %s",
-        src->name_and_content, strerror(errno));
+        src->name, strerror(errno));
 
 ok:
     return;
@@ -73,11 +72,13 @@ static void prepare_src(
 ) {
     memset(src, 0, sizeof(*src));
 
+    FILE *file = NULL;
     const char *absolute_path = get_absolute_path_of_file(filepath);
     if(absolute_path == NULL) goto ahh_fuck;
-    size_t absolute_path_length = strlen(absolute_path);
+    /* Save as filename. */
+    src->name = arena_strdup(arena, absolute_path);
 
-    FILE *file = fopen(absolute_path, "r");
+    file = fopen(absolute_path, "r");
     if(file == NULL) goto ahh_fuck;
 
     /* Get source size. */
@@ -85,18 +86,16 @@ static void prepare_src(
     size_t src_length = (size_t) ftell(file);
     rewind(file);
 
-    char *buff = ARENA_NEW_N(arena, char,
-        absolute_path_length + src_length + 2);  /* +2 for two '\0' char */
+    char *buff = ARENA_NEW_N(arena, char, src_length + 1);
     if(buff == NULL) goto ahh_fuck;
 
-    /* Copy and read contents. */
-    strcpy(buff, absolute_path);
-    size_t total_read = fread(buff + absolute_path_length + 1, sizeof(char),
+    /* Read contents. */
+    size_t total_read = fread(buff, sizeof(char),
         src_length, file);
     if(total_read != src_length) goto ahh_fuck;
 
     /* Compute line offset information for diagnostics. */
-    src->name_and_content = buff;
+    src->content = buff;
     compute_lines(src, arena);
     goto ok;
 
@@ -142,7 +141,7 @@ status_t driver(compile_ctx_t *restrict cctx) {
         death_completes_life("failed to create buffer to store spans, abort.");
 
     parser_t parser = { 0 };
-    res = parser_create(&parser, &arena);
+    res = parser_create(&parser, cctx, &arena);
     if(!STATUS_ISOK(res))
         death_completes_life("failed to create parser, abort.");
 
@@ -162,11 +161,9 @@ status_t driver(compile_ctx_t *restrict cctx) {
 
         // TODO: Add preprocessor stage here.
 
-        const char *src_content = src.name_and_content +
-            strlen(src.name_and_content) + 1;
         /* Parser reload/reset happens here. */
         res = parse_mc_translation_unit(&parser, &report, &decls, &spans,
-            src_content);
+            src.content);
 
         /* Print AST stage. */
         if(cctx->flags.stage == STAGE_AST) {
@@ -221,7 +218,7 @@ status_t compile_ctx_create(compile_ctx_t *restrict cctx) {
     if(cctx == NULL) { res = STATUS_NOARG; goto out; }
 
     memset(cctx, 0, sizeof(*cctx));
-    cctx->flags.std = STD_C99;
+    cctx->flags.std = STD_MC27;
     /* By default go all the way upto linking stage. */
     cctx->flags.stage = STAGE_LINK;
 

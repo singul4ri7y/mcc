@@ -63,3 +63,4 @@ compile_commands.json
 cmake_install.cmake
 .cache/clangd/index/
 .zed/
+.cache/

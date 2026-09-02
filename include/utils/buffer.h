@@ -54,13 +54,16 @@ typedef struct buffer {
 status_t buffer_create(buffer_t *restrict buff, int n);
 
 /* Pushes a single element to the buffer. */
-status_t buffer_add(buffer_t *restrict buff, void *restrict data);
+status_t buffer_add(buffer_t *restrict buff, const void *data);
 
 /* Concatenates a NULL terminated buffer. NULL termination not added. */
-status_t buffer_concat(buffer_t *restrict buff, void *data);
+status_t buffer_concat(buffer_t *restrict buff, const void *data);
 
 /* Pushes list of elements to the buffer. */
-status_t buffer_append(buffer_t *restrict buff, void *data, size_t count);
+status_t buffer_append(
+    buffer_t *restrict buff, const void *data,
+    size_t count
+);
 
 /* Pop from buffer. */
 void *buffer_pop(buffer_t *restrict buff);

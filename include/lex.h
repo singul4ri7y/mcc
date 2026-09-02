@@ -155,7 +155,7 @@ typedef struct lex {
     const char *start;
     const char *current;
     buffer_t *spans;       /* for storing constructed spans */
-    buffer_t *lex_report;  /* diagnostic report for lexer errors */
+    buffer_t *report;  /* diagnostic report for lexer errors */
     arena_t *arena;
     int row;
     int col;
@@ -165,7 +165,7 @@ typedef struct lex {
 /* Initialize our lexer. No heap allocation is done. */
 status_t lex_create(
     lex_t *restrict lx,
-    buffer_t *restrict spans, buffer_t *restrict lex_report,
+    buffer_t *restrict spans, buffer_t *restrict report,
     arena_t *restrict arena,
     const char *source
 );

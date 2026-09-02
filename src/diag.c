@@ -1,8 +1,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include "diag.h"
+#include "mcc.h"
 #include "quote.h"
+#include "utils/buffer.h"
 
 #define UTF8_DIAMOND    "\xE2\x97\x88"
 #define UTF8_BULLET     "\xE2\x80\xA2"
@@ -14,6 +17,70 @@
 #define UTF8_EMDASH     "\xE2\x80\x94"
 #define UTF8_UPARROW    "\xE2\x86\x91"
 
+
+/* Sorts and merges two array of diagnostic indicies. */
+static void merge(
+    const diag_t *restrict report, const span_t *restrict spans,
+    int *indicies, int *buff,
+    int left, int mid, int right
+) {
+    /* Prepare temporary array for merging. */
+    int nL = mid - left + 1;
+    int nR = right - mid;
+    int *L = buff;       /* LHS */
+    int *R = buff + nL;  /* RHS */
+    memcpy(L, indicies + left, nL * sizeof(int));
+    memcpy(R, indicies + mid + 1, nR * sizeof(int));
+
+    /* i for LHS, j for RHS and k for OG indicies. */
+    int i = 0, j = 0, k = left;
+    /* Merge and sort. */
+    while(i < nL && j < nR) {
+        const span_t *const lhs_span = &spans[(report + L[i])->span];
+        const span_t *const rhs_span = &spans[(report + R[j])->span];
+
+        /* Always prioritize LHS to mintain sorting stability. */
+        if(lhs_span->start.row == rhs_span->start.row) {
+            /* Sort based on columns. */
+            if(lhs_span->start.col <= rhs_span->start.col)
+                indicies[k++] = L[i++];
+            else indicies[k++] = R[j++];
+
+            continue;
+        }
+
+        if(lhs_span->start.row <= rhs_span->start.row)
+            indicies[k++] = L[i++];
+        else indicies[k++] = R[j++];
+    }
+
+    /* Copy out the remaining, one or the other. */
+    while(i < nL) indicies[k++] = L[i++];
+    while(j < nR) indicies[k++] = R[j++];
+}
+
+/* Merge sorts diagnostics in terms of line no. and column no. (if line no. are
+   equal). The reason we are using merge sort instead of quick sort is because
+   we need to preserve sorting stability for diagnostics which share same
+   line no. and column no. */
+/* NOTE: Sorts indicies. */
+static void msort(
+    const diag_t *restrict report, const span_t *restrict spans,
+    int *indicies, int *buff,  /* buffer to temporarily store array sides  */
+    int left, int right        /* inclusive */
+) {
+    if(left >= right) goto end;
+
+    int mid = left + (right - left) / 2;
+    msort(report, spans, indicies, buff, left, mid);
+    msort(report, spans, indicies, buff, mid + 1, right);
+
+    /* Merge while performing sort. */
+    merge(report, spans, indicies, buff, left, mid, right);
+
+end:
+    return;
+}
 
 /* Returns the number of digits in unsigned. */
 static inline int num_digits(uint32_t n){
@@ -46,6 +113,13 @@ static int line_render(
 
     /* We got multi-line span, colorize the entire line. */
     if(length == -1) fprintf(stderr, "%.*s", line_length - start, line + start);
+    /* Indicate EOF. */
+    else if(newline == NULL) {
+        /* Colorize [EOF] if being pointed to. */
+        if(start >= line_length) fprintf(stderr, "%s", color);
+        fprintf(stderr, "[EOF]");
+        if(start >= line_length) fprintf(stderr, "%s", COLOR_RESET);
+    }
     /* Color should be at some part of the line. */
     else {
         fprintf(stderr, "%.*s", length, line + start);
@@ -53,14 +127,6 @@ static int line_render(
         /* Rest of the line uncolored. */
         fprintf(stderr, "%.*s", line_length - start - length,
             line + start + length);
-    }
-
-    /* Indicate EOF. */
-    if(newline == NULL) {
-        /* Colorize [EOF] if being pointed to. */
-        if(start >= line_length) fprintf(stderr, "%s", color);
-        fprintf(stderr, "[EOF]");
-        if(start >= line_length) fprintf(stderr, "%s", COLOR_RESET);
     }
     putc('\n', stderr);
 
@@ -97,7 +163,7 @@ static void span_render(
         different ? (span->end.col + span->end.length - span->start.col) :
             span->start.length;  /* single */
     len = line_render(
-        src->name_and_content + src->line_offsets[span->start.row - 1],
+        src->content + src->line_offsets[span->start.row - 1],
         color, span->start.col - 1, len);
 
     /* First span hightlight, space until start of the span column. */
@@ -131,8 +197,8 @@ static void span_render(
     fprintf(stderr, "%s%s\n", UTF8_UR, COLOR_RESET);
 
     /* In case of more than two lines, indicate with line in between. */
-    if(span->end.row - span->start.row > 1) {
-        uint32_t lines_in_between = span->end.row - span->start.row;
+    if(span->end.row - span->start.row - 1 > 1) {
+        uint32_t lines_in_between = span->end.row - span->start.row - 1;
         uint32_t middle_line_no = (lines_in_between / 2) + span->start.row;
         const char *plural = lines_in_between > 1 ? "s" : "";
 
@@ -141,11 +207,12 @@ static void span_render(
     }
 
     /* Final line. */
-    upto = span->end.col;
+    len = span->end.col + span->end.length - 1;  /* column is 1 char ahead */
+    upto = len - 1;
     fprintf(stderr, "    %*u | ", gutter, (uint32_t) span->end.row);
     (void) line_render(
-        src->name_and_content + src->line_offsets[span->end.row - 1],
-        color, 0, upto);
+        src->content + src->line_offsets[span->end.row - 1],
+        color, 0, len);
     fprintf(stderr, "    %*s   ", gutter, "");  /* span offset with space */
 
 hline_render:
@@ -302,14 +369,37 @@ bool diag_dump(
     bool res = false;
     if(report->count == 0) goto end;
 
+    /* Sort diagnostics based on line no. and column no. (for equal line no.) */
+    size_t count = 0;
+    diag_t *raw_report = (diag_t *) buffer_retrieve(report, &count);
+    span_t *raw_spans = (span_t *) buffer_retrieve(spans, NULL);
+
+    /* Prepare indicies. */
+    int *indicies = malloc(count * sizeof(int));
+    if(indicies == NULL) {
+        death_completes_life("failed to allocate memory for merge sort "
+                             "indicies during diag_dump(), abort.");
+    }
+    for(int i = 0; i < (int) count; i++) indicies[i] = i;
+
+    /* Temporary buffer. */
+    int *buff = malloc(count * sizeof(int));  /* should suffice */
+    if(buff == NULL) {
+        death_completes_life("failed to allocate memory for merge sort "
+                             "temporary buffer during diag_dump(), abort.");
+    }
+    /* Now sort. */
+    msort(raw_report, raw_spans, indicies, buff, 0, (int) count - 1);
+    free(buff);  /* no longer need it. */
+
     int errors, warnings, notes;
     errors = warnings = notes = 0;
 
     /* Print file location. */
-    fprintf(stderr, COLOR_BOLD "%s:\n" COLOR_RESET, src->name_and_content);
+    fprintf(stderr, COLOR_BOLD "%s:\n" COLOR_RESET, src->name);
 
-    BUFFER_FOREACH(report, diag_t, d) {
-        diag_t *cur = d;
+    for(int i = 0; i < (int) count; i++) {
+        const diag_t *cur = BUFFER_GET(report, diag_t, indicies[i]);
         bool followup = false;
         while(cur != NULL) {
             /* First byte is diagnostic kind. */
@@ -334,7 +424,7 @@ bool diag_dump(
             /* Summary message and label. */
             const char *summary = data;
             const char *label = summary + strlen(summary) + 1;
-            span_t *span = cur->span > 0 ?
+            span_t *span = cur->span >= 0 ?
                 BUFFER_GET(spans, span_t, cur->span) :
                 NULL;
 
@@ -367,6 +457,8 @@ bool diag_dump(
         fprintf(stderr, "%s  " COLOR_BOLD "\"%s\"\n\n" COLOR_RESET, UTF8_EMDASH,
             fetch_wisdom());
     }
+
+    free(indicies);
 
 end:
     return res;

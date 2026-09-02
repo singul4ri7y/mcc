@@ -6,15 +6,15 @@
 #include "status.h"
 
 typedef struct src {
-    /* Source content starts immediately after the absolute file path with
-       '\0'. */
-    const char *name_and_content;
+    const char *name;
+    const char *content;
     uint32_t *line_offsets;
     size_t nlines;
 } src_t;
 
 typedef enum std {
-    STD_C99
+    STD_C99,
+    STD_MC27
 } std_t;
 
 typedef enum stage {
