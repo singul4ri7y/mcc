@@ -31,7 +31,10 @@ out:
 /* Create the arena. */
 status_t arena_create(arena_t *restrict arena, size_t region_size) {
     status_t res = STATUS_OK;
-    if(arena == NULL) goto end;
+    if(arena == NULL) {
+        res = STATUS_INVARG;
+        goto end;
+    }
 
     arena->head = NULL;
     arena->tail = NULL;
@@ -265,7 +268,7 @@ out:
 /* Allocate an arena buffer and copy n character of the given string. */
 char *arena_strndup(arena_t *restrict arena, const char *s, size_t n) {
     char *res = NULL;
-    if(arena == NULL) goto out;
+    if(arena == NULL || s == NULL) goto out;
     if(n == 0) goto out;
 
     res = (char *) arena_malloc(arena, n + 1, 8);
@@ -280,8 +283,13 @@ out:
 
 /* Allocate an arena buffer and copy full string. */
 char *arena_strdup(arena_t *restrict arena, const char *s) {
+    char *res = NULL;
+    if (s == NULL) goto out;
     size_t n = strlen(s);
-    return arena_strndup(arena, s, n);
+    res = arena_strndup(arena, s, n);
+
+out:
+    return res;
 }
 
 /* Release/destroy/free an arena. */

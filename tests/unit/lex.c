@@ -1036,13 +1036,12 @@ static void test_scan_tokens_with_errors(void **state) {
     BUFFER_CREATE(&rest, token_rest_t);
     int ret = lex_scan_tokens(&lx, &kinds, &rest);
     assert_int_equal(ret, STATUS_OK);
-    assert_int_equal(kinds.count, 4);  /* INT, ERROR, IDENT, EOF */
+    assert_int_equal(kinds.count, 3);  /* INT, ERROR(errors are caught separately), IDENT, EOF */
 
     tk_t *tok = (tk_t *)kinds.data;
     assert_int_equal(tok[0], TOKEN_INT);
-    assert_int_equal(tok[1], TOKEN_ERROR);
-    assert_int_equal(tok[2], TOKEN_IDENT);
-    assert_int_equal(tok[3], TOKEN_EOF);
+    assert_int_equal(tok[1], TOKEN_IDENT);
+    assert_int_equal(tok[2], TOKEN_EOF);
 
     buffer_release(&kinds);
     buffer_release(&rest);
@@ -1058,11 +1057,10 @@ static void test_scan_tokens_unterminated_string(void **state) {
     int ret = lex_scan_tokens(&lx, &kinds, &rest);
     assert_int_equal(ret, STATUS_OK);
     /* ERROR token for unterminated string, then EOF. */
-    assert_int_equal(kinds.count, 2);
+    assert_int_equal(kinds.count, 1);
 
     tk_t *tok = (tk_t *)kinds.data;
-    assert_int_equal(tok[0], TOKEN_ERROR);
-    assert_int_equal(tok[1], TOKEN_EOF);
+    assert_int_equal(tok[0], TOKEN_EOF);
 
     buffer_release(&kinds);
     buffer_release(&rest);
