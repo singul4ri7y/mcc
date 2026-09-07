@@ -67,7 +67,7 @@ static void expect_text(lex_t *lx, tk_t expected_kind,
     token_t t = lex_scan_token(lx);
     assert_int_equal(t.kind, expected_kind);
     assert_int_equal(t.length, (int)strlen(expected_text));
-    assert_memory_equal((const char *)t.start, expected_text,
+    assert_memory_equal((const char *) (uint64_t) t.start, expected_text,
         (size_t)t.length);
 }
 

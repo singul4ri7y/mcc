@@ -622,8 +622,7 @@ static void test_arena_calloc_oversized_zeros(void **state) {
 
     /* 400 bytes fits in default 64KB region when using arena_create(&a, 0).
        But with region_size=1024, 400*4=1600 > 1024, so oversized path.
-       MUST fit within 1024+metadata for correct implementation.
-       Bug: capacity = max(1024, 1600+8) = 1608, but actual need = 1600+8+24 = 1632 > 1608 */
+       MUST fit within 1024+metadata for correct implementation. */
     int *arr = (int *)arena_calloc(&a, 200, sizeof(int), 8);
     assert_non_null(arr);
     for(int i = 0; i < 200; i++)
@@ -746,9 +745,6 @@ static void test_arena_reset_empty(void **state) {
     arena_release(&a);
 }
 
-/* Multi-region reset exposes the tail-only reset bug:
-   arena_reset starts at tail and iterates ->next, which means only tail
-   gets reset (since tail->next == NULL). */
 static void test_arena_reset_multiple_regions(void **state) {
     struct arena a;
     arena_create(&a, 256);
@@ -776,7 +772,7 @@ static void test_arena_reset_multiple_regions(void **state) {
         w = w->next;
     }
     assert_int_equal(post_count, 3);
-    /* With the bug, only 1 region (tail) should have used==0 */
+    assert_int_equal(post_count, reset_count);
 
     arena_release(&a);
 }
@@ -1630,6 +1626,7 @@ int main(void)
         cmocka_unit_test(test_allocate_reset_cycle),
         cmocka_unit_test(test_repeated_realloc_cycle),
         cmocka_unit_test(test_fuzz_allocation_pattern),
+        cmocka_unit_test(test_arena_reset_null),
 
         /* Memory Leaks */
         cmocka_unit_test(test_leak_multi_region_allocation_and_release),
@@ -1659,4 +1656,3 @@ int main(void)
 
     return cmocka_run_group_tests(tests, NULL, NULL);
 }
-
