@@ -39,6 +39,19 @@
 #define BUFFER_FOREACH(...) _BUFFER_FOREACH_EXPAND(__VA_ARGS__,               \
     BUFFER_FOREACHi, BUFFER_FOREACH0)(__VA_ARGS__)
 
+/* Foreach loop to iterate over the buffer in reverse. */
+#define BUFFER_FOREACH_REVERSEi(buff, type, value, __i)                       \
+    for(type *value = ((type *) (buff)->data) + (__i);                        \
+        value >= ((type *) (buff)->data);                                     \
+        value--)
+#define BUFFER_FOREACH_REVERSE0(buff, type, value)                            \
+    BUFFER_FOREACH_REVERSEi(buff, type, value, (buff)->count - 1)
+#ifndef _BUFFER_FOREACH_REVERSE_EXPAND
+#define _BUFFER_FOREACH_REVERSE_EXPAND(_1, _2, _3, _4, FN, ...)  FN
+#endif  // _BUFFER_FOREACH_REVERSE_EXPAND
+#define BUFFER_FOREACH_REVERSE(...) _BUFFER_FOREACH_REVERSE_EXPAND(           \
+    __VA_ARGS__, BUFFER_FOREACH_REVERSEi, BUFFER_FOREACH_REVERSE0)(__VA_ARGS__)
+
 
 /* Represent any type of buffer of any type. */
 typedef struct buffer {

@@ -79,7 +79,7 @@ struct init_item {
 
 /* Storage class type. */
 typedef enum storage_class {
-    STORAGE_CLASS_NONE = 0,
+    STORAGE_CLASS_NONE     = 0,
     STORAGE_CLASS_TYPEDEF  = 1 << 0,
     STORAGE_CLASS_STATIC   = 1 << 1,
     STORAGE_CLASS_EXTERN   = 1 << 2,
@@ -156,6 +156,7 @@ typedef struct pointer {
 
 /* Direct declarator types, including types that might be used in parameters. */
 typedef enum direct_declarator_kind {
+    DD_KIND_NONE = 0,
     DD_KIND_EMPTY,  /* for direct abstract declarator. */
     DD_KIND_IDENT,
     DD_KIND_PAREN,

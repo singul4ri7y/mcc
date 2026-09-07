@@ -229,7 +229,7 @@ static int peek_n(parser_t *restrict p, int n) {
     return idx;
 }
 
-/* Helper functions on top of _peek_n(). */
+/* Helper functions on top of peek_n(). */
 static int peek(parser_t *restrict p) { return peek_n(p, 0); }
 static int prev(parser_t *restrict p) { return peek_n(p, -1); }
 static bool check(parser_t *restrict p, tk_t kind) {
@@ -355,7 +355,7 @@ static inline void parser_diag(
 ) {
     /* No error reporting if we are panicking. */
     if(p->panic_mode) goto end;
-    if(kind == DIAG_ERR) p->had_error = true;
+    p->had_error |= (kind == DIAG_ERR);
 
     va_list va;
     va_start(va, l_fmt);
@@ -375,7 +375,7 @@ static inline void parser_diag_tk(
 ) {
     /* No error reporting if we are panicking. */
     if(p->panic_mode) goto end;
-    if(kind == DIAG_ERR) p->had_error = true;
+    p->had_error |= (kind == DIAG_ERR);
 
     int span_idx = span_from(p, tk);
     va_list va;
@@ -395,7 +395,7 @@ static inline void parser_diag_followup(
 ) {
     /* No error reporting if we are panicking. */
     if(p->panic_mode) goto end;
-    if(kind == DIAG_ERR) p->had_error = true;
+    p->had_error |= (kind == DIAG_ERR);
 
     va_list va;
     va_start(va, l_fmt);
@@ -415,7 +415,7 @@ static inline void parser_diag_followup_tk(
 ) {
     /* No error reporting if we are panicking. */
     if(p->panic_mode) goto end;
-    if(kind == DIAG_ERR) p->had_error = true;
+    p->had_error |= (kind == DIAG_ERR);
 
     int span_idx = span_from(p, tk);
     va_list va;
@@ -651,6 +651,7 @@ static void synchronize_statement(
         case TOKEN_SWITCH:
         case TOKEN_RETURN:
         case TOKEN_CASE:
+        case TOKEN_DEFAULT:
         case TOKEN_BREAK:
         case TOKEN_CONTINUE:
         case TOKEN_GOTO:
@@ -688,6 +689,7 @@ static void synchronize_header_expression(parser_t *restrict p) {
             /* In block statement, we have declarations as well. So, we might
                encounter a declaration during synchronizing. */
             if(start_of_decl_spec(p, tk, true, true))
+                goto resolved;
 
             switch(kind) {
             /* Possible outer boundaries. */
@@ -707,6 +709,7 @@ static void synchronize_header_expression(parser_t *restrict p) {
             case TOKEN_SWITCH:
             case TOKEN_RETURN:
             case TOKEN_CASE:
+            case TOKEN_DEFAULT:
             case TOKEN_BREAK:
             case TOKEN_CONTINUE:
             case TOKEN_GOTO:
@@ -789,7 +792,7 @@ out:
 }
 
 /* Register all the declaration identifier names to current scope. */
-static void register_declaration_names(
+static void register_typedef_names(
     parser_t *restrict p,
     buffer_t *restrict init_decls
 ) {
@@ -834,7 +837,7 @@ static bool is_typedef_name(parser_t *restrict p, int name) {
 
     /* Last element in the buffer is the current scope. Loop through all the
        scopes that came before including current scope. */
-    BUFFER_FOREACH(&p->scopes, buffer_t, tdef_scope) {
+    BUFFER_FOREACH_REVERSE(&p->scopes, buffer_t, tdef_scope) {
         if(name_contains(p, tdef_scope, name)) {
             res = true;
             goto end;
@@ -1059,7 +1062,7 @@ static void expected_expression_help(parser_t *restrict p, int tk) {
     }
 }
 
-/* Helper "required an expression for bla bla" error. */
+/* Helper for "required an expression for bla bla" error. */
 static inline void require_expression_diag(
     parser_t *restrict p,
     /* Required a prefix ' ' in both of the strings. */
@@ -1214,7 +1217,7 @@ static void parse_single_designator(
     /* Missing token, we're fine. */
     if(kind == TOKEN_ASGN) goto end;
     /* A single stray token in between, but we got the desired token, ']'. */
-    else if(kind_next == TOKEN_LSQUARE) {
+    else if(kind_next == TOKEN_RSQUARE) {
         (void) advance(p);
         (void) advance(p);
     }
@@ -1290,6 +1293,8 @@ static void parse_initializer(
     if(start_of_expression(p)) {
         init->kind = INIT_KIND_EXPR;
         init->as.expr = parse_assignment_expression(p);
+        /* Synchronization for failed construct should be handled by the parent
+           construct. */
         if(init->as.expr != NULL)
             init->span = span_combine(p, init->span, init->as.expr->span);
         goto end;
@@ -1392,7 +1397,7 @@ static expr_t *p_grouping_or_cast(parser_t *restrict p) {
 
     /* If we are dealing with a cast and/or compound literal. */
     if(start_of_type_name(p, peek(p))) {
-        type_name_t type;
+        type_name_t type = { 0 };
         parse_type_name(p, &type);
         if(FAILED_CONSTRUCT(p)) {
             synchronize_until(p, false, (tk_t []) { TOKEN_RPAREN,
@@ -1478,12 +1483,23 @@ static expr_t *p_unary(parser_t *restrict p) {
     }
 
     /* Parse unary expression. */
+    if(!start_of_expression(p)) {
+        char msg[48];
+        const token_rest_t *rest = REST(p, sym);
+        snprintf(msg, 48, " after unary operator '%.*s'",
+            rest->loc.length, rest->start);
+        require_expression_diag(p, " followup expression", msg);
+        goto end;
+    }
+
     expr_t *unary = pratt_driver(p, PREC_PREFIX);
+    /* Failed construct should be handled by the parent construct. */
     if(unary != NULL)
         res->span = span_combine(p, res->span, unary->span);
 
     res->as.unary.expr = unary;
 
+end:
     return res;
 }
 
@@ -1637,6 +1653,9 @@ static expr_t *p_lit_num(parser_t *restrict p) {
     int length = rest->loc.length;
 
     base_t base = number_base(rest);
+    const char *base_str = (base == BASE_HEX) ? "hexadecimal" :
+        (base == BASE_OCTAL) ? "octal" :
+            (base == BASE_BINARY) ? "binary" : "";
     bool got_dot = false;
     bool got_exp = false;
     int digits_after_exp = 0;
@@ -1688,7 +1707,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
                     span_literal_introspect(p, span_num, i, 1),
                     "%s constants should only be integers",
                     "remove decimal point '.' here or use a different base",
-                    base == BASE_OCTAL ? "octal" : "binary");
+                    base_str);
                 goto followup;
             }
 
@@ -1698,7 +1717,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
                     "too many decimal points '.' in a single %sfloating-point "
                     "constant",
                     "remove extra decimal point",
-                    base == BASE_HEX ? "hexadecimal " : "");
+                    base_str);
                 goto followup;
             }
 
@@ -1712,7 +1731,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
                     span_literal_introspect(p, span_num, i, 1),
                     "%s constants should only be integers",
                     "remove '%c' or use a different base",
-                    base == BASE_OCTAL ? "octal" : "binary", ch);
+                    base_str, ch);
                 goto followup;
             }
 
@@ -1742,7 +1761,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
                     span_literal_introspect(p, span_num, i, 1),
                     "%s constants should only be integers",
                     "remove '%c' or use a different base",
-                    base == BASE_OCTAL ? "octal" : "binary", ch);
+                    base_str, ch);
                 goto followup;
             }
 
@@ -1758,6 +1777,19 @@ static expr_t *p_lit_num(parser_t *restrict p) {
             got_exp = true;
         }
 
+        /* The character might be '+'/'-'. */
+        else if(ch == '+' || ch == '-') {
+            if(!got_exp) {
+                parser_diag(p, DIAG_ERR,
+                    span_literal_introspect(p, span_num, i, 1),
+                    "invalid sign '%c' before exponent in %s%sconstant",
+                    "remove or add after the exponent maybe?",
+                    ch, base_str, (base != BASE_DECIMAL) ? " " : "");
+
+                goto followup;
+            }
+        }
+
         /* Digit validation. */
         else if(!valid_digit_of_base(base, ch)) {
             /* The invalid digit/character might be part of suffix. */
@@ -1765,11 +1797,9 @@ static expr_t *p_lit_num(parser_t *restrict p) {
 
             parser_diag(p, DIAG_ERR,
                 span_literal_introspect(p, span_num, i, 1),
-                "stray digit in %sconstant",
+                "stray digit in %s%sconstant",
                 "invalid digit '%c' here",
-                base == BASE_HEX ? "hexadecimal " :
-                    base == BASE_OCTAL ? "octal " :
-                        base == BASE_BINARY ? "binary " : "", ch);
+                base_str, (base != BASE_DECIMAL) ? " " : "", ch);
 
             goto followup;
         }
@@ -1780,8 +1810,7 @@ static expr_t *p_lit_num(parser_t *restrict p) {
                 "use decimal exponent digits");
             goto followup;
         }
-
-        if(base == BASE_HEX || base == BASE_DECIMAL)
+        else if(base == BASE_HEX || base == BASE_DECIMAL)
             digits_after_exp += got_exp;
 
         /* Insert digit. */
@@ -2248,7 +2277,7 @@ static expr_t *p_lit_str(parser_t *restrict p) {
     } while(TK(p, tk) == TOKEN_STRING);
 
     /* Consume the string(s). */
-    if(--n) (void) advance(p);
+    while(--n) (void) advance(p);
 
     /* Add termination character. */
     if(prefix == STRING_CH_PREFIX_WIDE)
@@ -2415,7 +2444,7 @@ static expr_t *i_index(parser_t *restrict p, expr_t *restrict buff) {
     if(start_of_expression(p)) {
         res->as.index.idx = parse_expression(p);
         res->span = span_to(p, res->span, res->as.index.idx->span);
-    } else expect_diag(p, "an expression", "as indicies");
+    } else require_expression_diag(p, "n", " as indicies");
 
     if(match(p, TOKEN_RSQUARE)) {
         res->span = span_to(p, res->span, prev(p));
@@ -2750,12 +2779,14 @@ parse_single_param:  /* equivalent of do {} while(!check(p, TOKEN_RPAREN)); */
     /* Otherwise use previous type spec. */
     else param.span = span_from(p, tk);
 
+    param.decl_spec = spec;
     /* In MatC, direct declarators cannot be abstract if no type specifier
        provided for the parameter. */
     bool need_parameter_name = (p->std == STD_MC27 &&
         !cur_param_type_specifier);
     param.declarator = parse_declarator(p, !need_parameter_name);
-    if(get_declarator_name(param.declarator) == NULL) {
+    param.name = get_declarator_name(param.declarator);
+    if(need_parameter_name && param.name == NULL) {
         int tk = peek(p);
         const token_rest_t *const rest = REST(p, tk);
         parser_diag_tk(p, DIAG_ERR, tk,
@@ -2929,10 +2960,14 @@ static void parse_enum_spec(parser_t *restrict p, tag_spec_t *restrict tag) {
         tag->span = span_to(p, tag->span, tok_idx);
     }
 
-    if(!match(p, TOKEN_LBRACE) && !tag->has_name) {
-        parser_diag_tk(p, DIAG_ERR, peek(p),
-            "anonymous enum must have members",
-            "start adding members here, e.g. { ENUM_MEMBERS }");
+    if(!match(p, TOKEN_LBRACE)) {
+        if(!tag->has_name) {
+            parser_diag_tk(p, DIAG_ERR, peek(p),
+                "anonymous enum must have members",
+                "start adding members here, e.g. { ENUM_MEMBERS }");
+        }
+
+        goto end;
     }
 
     buffer_t items = { 0 };
@@ -3002,6 +3037,9 @@ static void parse_enum_spec(parser_t *restrict p, tag_spec_t *restrict tag) {
             "empty enumerators are invalid",
             "start adding members here, e.g. { ENUM_MEMBERS }");
     }
+
+end:
+    return;
 }
 
 /* Parses a structure or union. */
@@ -3020,13 +3058,17 @@ static void parse_struct_or_union_spec(
         tag->span = span_to(p, tag->span, ident);
     }
 
-    if(!match(p, TOKEN_LBRACE) && !tag->has_name) {
-        int tk = peek(p);
-        const token_rest_t *rest = REST(p, tk);
-        parser_diag_tk(p, DIAG_ERR, tk,
-            "anonymous %s must have members/fields",
-            "expected '{' after '%.*s'",
-            kind, rest->loc.length, rest->start);
+    if(!match(p, TOKEN_LBRACE)) {
+        if(!tag->has_name) {
+            int tk = peek(p);
+            const token_rest_t *rest = REST(p, tk);
+            parser_diag_tk(p, DIAG_ERR, tk,
+                "anonymous %s must have members/fields",
+                "expected '{' after '%.*s'",
+                kind, rest->loc.length, rest->start);
+        }
+
+        goto end;
     }
 
     buffer_t items = { 0 };
@@ -3168,6 +3210,9 @@ field_skip:
             "empty %s with no members is invalid",
             "memberless %s", kind, kind);
     }
+
+end:
+    return;
 }
 
 /* Parse declaration specifiers. */
@@ -3404,6 +3449,7 @@ static direct_declarator_t *parse_direct_declarator(
     /* DD like int (*x)(int, int) or float (*x)[10]. */
     else if(match(p, TOKEN_LPAREN)) {
         int lparen = prev(p);
+        res = wrap_direct_declarator(p, NULL, DD_KIND_PAREN, lparen);
         if(!start_of_declarator(p, peek(p), is_daddy)) {
             expect_diag(p, "a declarator",
                 is_daddy ?
@@ -3762,23 +3808,21 @@ static void parse_declaration(
     d->declspec = spec;
 
     /* Declarations w/o declarators are considered empty declarations. */
-    if(match(p, TOKEN_SEMICOLON)) {
+    if(check(p, TOKEN_SEMICOLON)) {
         d->kind = DECL_KIND_EMPTY;
-        int p_tk = prev(p);
-        d->span = span_to(p, d->span, p_tk);
 
         /* Warn about empty declaration decl specs except tags. */
-        if(spec.tag_spec.kind != TAG_KIND_NONE) goto out;
+        if(spec.tag_spec.kind != TAG_KIND_NONE) goto type_decl_candidacy;
         const char *plural = decl_spec_consumed > 0 ? "s" : "";
         parser_diag(p, DIAG_WARN, spec.span,
             "declaration specifier%s in empty declaration have no effect",
             "useless declaration specifier%s", plural, plural);
-        parser_diag_followup_tk(p, DIAG_NOTE, p_tk,
+        parser_diag_followup_tk(p, DIAG_NOTE, peek(p),
             "add a declarator to declare an identifier and make the "
             "specifier%s take effect",
             "insert a declarator here", plural);
 
-        goto out;
+        goto type_decl_candidacy;
     }
 
     /* Store initialized declarators. */
@@ -3861,6 +3905,14 @@ migrate_and_extract:
         &count);
     d->n = (uint64_t) count;
 
+type_decl_candidacy:
+    if(
+        (d->n == 0 && spec.tag_spec.kind != TAG_KIND_NONE) ||
+        (d->n == 1 && (spec.storage & STORAGE_CLASS_TYPEDEF) != 0)
+    ) {
+        d->kind = DECL_KIND_TYPE;
+    }
+
     /* Check if there is a semicolon to end declaration, or a left curly brace
        to indicate a definition of a function (only if in external). */
     bool got_semi = false;
@@ -3897,7 +3949,7 @@ migrate_and_extract:
 
     /* Register typedef declarations. */
     if(d->kind != DECL_KIND_FUNC && (spec.storage & STORAGE_CLASS_TYPEDEF) != 0)
-        register_declaration_names(p, &init_decls);
+        register_typedef_names(p, &init_decls);
 
 out:
     return;
@@ -4666,8 +4718,10 @@ static void parse_external_declaration(
         }
 
         parse_kr_parameter_declarations(p, &old_style_param_buff);
-        synchronize_until(p, true, (tk_t []) { TOKEN_LBRACE,
-            (tk_t) 0x00  /* NULL */ });
+        if(FAILED_CONSTRUCT(p)) {
+            synchronize_until(p, true, (tk_t []) { TOKEN_LBRACE,
+                (tk_t) 0x00  /* NULL */ });
+        }
 
         stat = buffer_arena_migrate(&old_style_param_buff, p->arena);
         if(!STATUS_ISOK(stat)) {
