@@ -307,7 +307,6 @@ end:
     return res;
 }
 
-/* Duplicate a span and add to the buffer */
 static inline int span_dup(parser_t *restrict p, int span_idx) {
     int res = -1;
     if(span_idx < 0) goto end;
@@ -338,8 +337,8 @@ static inline int span_literal_introspect(
     span_t *span = BUFFER_GET(p->spans, span_t, res);
 
     /* We are inside the literal. */
-    span->start.col += i;           // i := how many characters into the literal
-    span->start.length = length;    // length: =  how wide is the span into the literal
+    span->start.col += i;
+    span->start.length = length;
     span->end.col += i;
     span->end.length = length;
 
@@ -606,7 +605,7 @@ end:
 /* Synchronize to next statement and/or declaration if we are panicking. */
 static void synchronize_statement(
     parser_t *restrict p,
-    /* Current statement we just parsed, for huristics on whether to consume
+    /* Current statement we just parsed, for heuristics on whether to consume
        '{ ... }' or stop at '{'. */
     stmt_t *fresh
 ) {
