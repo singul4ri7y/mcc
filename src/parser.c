@@ -605,7 +605,7 @@ end:
 /* Synchronize to next statement and/or declaration if we are panicking. */
 static void synchronize_statement(
     parser_t *restrict p,
-    /* Current statement we just parsed, for huristics on whether to consume
+    /* Current statement we just parsed, for heuristics on whether to consume
        '{ ... }' or stop at '{'. */
     stmt_t *fresh
 ) {

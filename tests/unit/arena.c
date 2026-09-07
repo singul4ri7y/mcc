@@ -765,7 +765,7 @@ static void test_arena_reset_multiple_regions(void **state) {
 
     arena_reset(&a);
 
-    /* BUG: arena_reset starts at tail and iterates ->next (which is NULL),
+    /* arena_reset starts at tail and iterates ->next (which is NULL),
        so only tail region's used is set to 0. */
     int post_count = 0;
     int reset_count = 0;
@@ -959,7 +959,7 @@ static void test_arena_release_multiple_regions(void **state) {
     arena_malloc(&a, 200, 8);
     arena_malloc(&a, 200, 8);
 
-    /* BUG: arena_release only frees tail region (iterates tail->next which is NULL).
+    /* arena_release only frees tail region (iterates tail->next which is NULL).
        Under ASAN, leaked head regions should be detected. */
     arena_release(&a);
 }
@@ -970,7 +970,7 @@ static void test_arena_release_multiple_regions(void **state) {
 
 /* O1: Massive Growth Realloc
    Allocate 16 bytes, then realloc to 1MB.
-   BUG: memcpy(res, buff, size) copies `size` (1MB) instead of orig_size.
+   memcpy(res, buff, size) copies `size` (1MB) instead of orig_size.
    ASAN should detect OOB read from the original 16-byte allocation. */
 static void test_massive_growth_realloc(void **state) {
     struct arena a;
@@ -1177,20 +1177,362 @@ static void test_fuzz_allocation_pattern(void **state) {
     arena_release(&a);
 }
 
-/* NULL-safety: arena operations with NULL arena should not crash */
-static void test_arena_create_null(void **state) {
-    /* Calling arena_create(NULL, 1024) dereferences NULL.
-       This is undefined behavior. Under ASAN this will crash.
-       The test exists to document and verify the behavior. */
-    /* assert_true(1); intentionally omitted - expected crash */
-}
-
-static void test_arena_release_null(void **state) {
-    /* arena_release(NULL) dereferences NULL -> crash expected */
-}
-
+// baseline test for reset null
 static void test_arena_reset_null(void **state) {
-    /* arena_reset(NULL) dereferences NULL -> crash expected */
+    arena_reset(NULL);
+}
+
+/*************************************************************************/
+/* Additional Memory Leak & Lifetime Tests                               */
+/*************************************************************************/
+
+static void test_leak_multi_region_allocation_and_release(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    /* Allocate 1,000 objects across ~100 regions */
+    for (int i = 0; i < 1000; i++) {
+        char *p = (char *) arena_malloc(&a, 100, 8);
+        assert_non_null(p);
+        memset(p, (char)(i & 0xFF), 100);
+    }
+
+    /* Verify multiple regions were created */
+    int region_count = 0;
+    for (arena_region_t *r = a.head; r != NULL; r = r->next) {
+        region_count++;
+    }
+    assert_true(region_count > 50);
+
+    /* Clean release - ASan validates zero memory leaks.
+       head and tail should be NULL after release so no dangling pointers remain. */
+    arena_release(&a);
+    assert_null(a.head);
+    assert_null(a.tail);
+    assert_int_equal(a.region_size, 0);
+}
+
+static void test_leak_realloc_relocations_no_leak(void **state) {
+    struct arena a;
+    arena_create(&a, 512);
+
+    void *p = arena_malloc(&a, 64, 8);
+    assert_non_null(p);
+    memset(p, 0xA5, 64);
+
+    /* Reallocate in loop growing size, forcing multiple new region creations */
+    size_t sz = 64;
+    for (int i = 0; i < 20; i++) {
+        /* Allocate a blocker so current region cannot grow in place */
+        void *blocker = arena_malloc(&a, 200, 8);
+        assert_non_null(blocker);
+
+        sz += 100;
+        p = arena_realloc(&a, p, sz, 8);
+        assert_non_null(p);
+
+        /* Verify content integrity */
+        unsigned char *b = (unsigned char *) p;
+        for (size_t j = 0; j < 64; j++) {
+            assert_int_equal(b[j], 0xA5);
+        }
+    }
+
+    arena_release(&a);
+}
+
+static void test_leak_oversized_allocations(void **state) {
+    struct arena a;
+    arena_create(&a, 4096);
+
+    /* Allocate 10 oversized buffers (larger than default region_size) */
+    for (int i = 1; i <= 10; i++) {
+        size_t big_sz = 100 * 1024 * i; /* up to 1MB */
+        void *p = arena_malloc(&a, big_sz, 16);
+        assert_non_null(p);
+        memset(p, 0x7E, 1024); /* touch data */
+    }
+
+    arena_release(&a);
+}
+
+static void test_leak_reset_cycle_no_growth(void **state) {
+    struct arena a;
+    arena_create(&a, 8192);
+
+    /* 1,000 cycles of allocating 50 objects then resetting */
+    for (int cycle = 0; cycle < 1000; cycle++) {
+        for (int i = 0; i < 50; i++) {
+            void *p = arena_malloc(&a, 128, 8);
+            assert_non_null(p);
+        }
+        arena_reset(&a);
+    }
+
+    /* Region count should not grow beyond initial needed regions */
+    int count = 0;
+    for (arena_region_t *r = a.head; r != NULL; r = r->next) {
+        count++;
+    }
+    assert_true(count <= 2);
+
+    arena_release(&a);
+}
+
+static void test_leak_strdup_strndup_release(void **state) {
+    struct arena a;
+    arena_create(&a, 2048);
+
+    const char *sample = "The quick brown fox jumps over the lazy dog 0123456789";
+    for (int i = 0; i < 500; i++) {
+        char *s1 = arena_strdup(&a, sample);
+        assert_non_null(s1);
+        assert_string_equal(s1, sample);
+
+        char *s2 = arena_strndup(&a, sample, 15);
+        assert_non_null(s2);
+        assert_int_equal(strlen(s2), 15);
+    }
+
+    arena_release(&a);
+}
+
+/*************************************************************************/
+/* Additional Edge Case Tests                                            */
+/*************************************************************************/
+
+/* arena_create(NULL, ...) dereferences NULL -> SIGSEGV.
+   Should return STATUS_INVARG or similar error instead. */
+static void test_edge_arena_create_null(void **state) {
+    status_t st = arena_create(NULL, 1024);
+    assert_int_not_equal(st, STATUS_OK);
+}
+
+/* arena_release(NULL) dereferences NULL -> SIGSEGV.
+   Should be a no-op on NULL input. */
+static void test_edge_arena_release_null(void **state) {
+    arena_release(NULL);
+}
+
+/* arena_reset(NULL) dereferences NULL -> SIGSEGV.
+   Should be a no-op on NULL input. */
+static void test_edge_arena_reset_null(void **state) {
+    arena_reset(NULL);
+}
+
+/* arena_release does not clear head/tail pointers, leaving dangling pointers. */
+static void test_edge_arena_release_clears_pointers(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+    arena_malloc(&a, 100, 8);
+    assert_non_null(a.head);
+
+    arena_release(&a);
+    assert_null(a.head);
+    assert_null(a.tail);
+    assert_int_equal(a.region_size, 0);
+}
+
+/* size_t wraps on extreme sizes: (SIZE_MAX-10) + 8 + 24 wraps to a small value,
+   bypassing capacity checks and causing a bad allocation instead of returning NULL. */
+static void test_edge_malloc_overflow(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    void *p = arena_malloc(&a, SIZE_MAX - 10, 8);
+    assert_null(p);
+
+    arena_release(&a);
+}
+
+/* Same size_t overflow as above, but via realloc grow path. */
+static void test_edge_realloc_overflow(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    void *p = arena_malloc(&a, 64, 8);
+    assert_non_null(p);
+
+    void *q = arena_realloc(&a, p, SIZE_MAX - 10, 8);
+    assert_null(q);
+
+    arena_release(&a);
+}
+
+static void test_edge_calloc_overflow(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    void *p = arena_calloc(&a, SIZE_MAX / 2, 4, 8);
+    assert_null(p);
+
+    arena_release(&a);
+}
+
+static void test_edge_realloc_to_new_region_offset_zero(void **state) {
+    struct arena a;
+    arena_create(&a, 256);
+
+    /* Allocate p1 and p2 in region 1 */
+    void *p1 = arena_malloc(&a, 100, 8);
+    assert_non_null(p1);
+    void *p2 = arena_malloc(&a, 50, 8);
+    assert_non_null(p2);
+    assert_ptr_equal(a.head, a.tail);
+
+    /* Reallocate p2 to 150 bytes. Must create region 2. */
+    void *q2 = arena_realloc(&a, p2, 150, 8);
+    assert_non_null(q2);
+    assert_ptr_not_equal(a.head, a.tail);
+    assert_ptr_equal(a.tail, a.head->next);
+
+    /* Verifying q2 is in region 2 (tail) */
+    assert_ptr_equal(((arena_region_t **) q2)[-3], a.tail);
+
+    /* In original arena.c, when realloc moves to a newly created region,
+       `offset` is not reset to 0. The stale old offset (132) is passed to
+       `region->used = offset + total_size`, corrupting the new region's used counter
+       (314 instead of 182). The metadata also stores 132 instead of 0.
+       A correct implementation must store 0 as the offset into the new region. */
+    size_t offset_in_meta = ((size_t *) q2)[-2];
+    assert_int_equal(offset_in_meta, 0); /* CORRECT: offset into new region must be 0 */
+    assert_int_equal(a.tail->used, 182); /* CORRECT: total_size = 150 + 8 + 24 = 182 */
+
+    arena_release(&a);
+}
+
+static void test_edge_realloc_alignment_mismatch(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    void *p = arena_malloc(&a, 64, 16);
+    assert_non_null(p);
+
+    /* Calling realloc with different alignment (32 vs 16) should return NULL */
+    void *q = arena_realloc(&a, p, 128, 32);
+    assert_null(q);
+
+    arena_release(&a);
+}
+
+static void test_edge_realloc_same_size(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    void *p = arena_malloc(&a, 64, 8);
+    assert_non_null(p);
+
+    void *q = arena_realloc(&a, p, 64, 8);
+    assert_ptr_equal(p, q);
+
+    arena_release(&a);
+}
+
+typedef struct {
+    double x;
+    double y;
+    int id;
+    char name[32];
+} sample_struct_t;
+
+static void test_edge_arena_new_macros(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    sample_struct_t *s = ARENA_NEW(&a, sample_struct_t);
+    assert_non_null(s);
+    assert_int_equal(s->id, 0);
+    assert_true(s->x == 0.0);
+    assert_true(((uintptr_t)s & (ARENA_ALIGNOF(sample_struct_t) - 1)) == 0);
+
+    sample_struct_t *arr = ARENA_NEW_N(&a, sample_struct_t, 10);
+    assert_non_null(arr);
+    for (int i = 0; i < 10; i++) {
+        assert_int_equal(arr[i].id, 0);
+        assert_true(arr[i].y == 0.0);
+    }
+
+    arena_release(&a);
+}
+
+/* arena_strndup(arena, NULL, n) calls memcpy(res, NULL, n) -> SIGSEGV.
+   Should return NULL when s is NULL. */
+static void test_edge_strndup_null_src(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    char *s = arena_strndup(&a, NULL, 10);
+    assert_null(s);
+
+    arena_release(&a);
+}
+
+/* arena_strdup(arena, NULL) calls strlen(NULL) -> SIGSEGV.
+   Should return NULL when s is NULL. */
+static void test_edge_strdup_null_src(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    char *s = arena_strdup(&a, NULL);
+    assert_null(s);
+
+    arena_release(&a);
+}
+
+static void test_edge_strndup_embedded_nulls(void **state) {
+    struct arena a;
+    arena_create(&a, 1024);
+
+    const char buf[10] = {'a', 'b', '\0', 'c', 'd', 'e', '\0', 'f', 'g', 'h'};
+    char *s = arena_strndup(&a, buf, 6);
+    assert_non_null(s);
+    assert_memory_equal(s, buf, 6);
+    assert_true(s[6] == '\0');
+
+    arena_release(&a);
+}
+
+static void test_edge_exact_capacity_fit(void **state) {
+    struct arena a;
+    arena_create(&a, 100);
+
+    /* META = 24, align = 8. total_size = size + 8 + 24 = size + 32.
+       To fit exactly 100 capacity, size = 68. */
+    void *p1 = arena_malloc(&a, 68, 8);
+    assert_non_null(p1);
+    assert_int_equal(a.head->used, 100);
+    assert_int_equal(a.head->capacity, 100);
+
+    /* Next allocation forces new region creation */
+    void *p2 = arena_malloc(&a, 10, 8);
+    assert_non_null(p2);
+    assert_ptr_not_equal(a.head, a.tail);
+
+    arena_release(&a);
+}
+
+static void test_edge_all_alignments(void **state) {
+    struct arena a;
+    arena_create(&a, 4096);
+
+    int alignments[] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 0, -1, 3, 7};
+    int count = sizeof(alignments) / sizeof(alignments[0]);
+
+    for (int i = 0; i < count; i++) {
+        int align = alignments[i];
+        void *p = arena_malloc(&a, 32, align);
+        assert_non_null(p);
+
+        /* All allocations must satisfy at least sizeof(void*) alignment */
+        size_t expected_align = sizeof(void *);
+        if (align >= (int)sizeof(void *) && align <= 128 && (align & (align - 1)) == 0) {
+            expected_align = (size_t) align;
+        }
+
+        assert_true(((uintptr_t)p & (expected_align - 1)) == 0);
+    }
+
+    arena_release(&a);
 }
 
 /*************************************************************************/
@@ -1289,11 +1631,32 @@ int main(void)
         cmocka_unit_test(test_repeated_realloc_cycle),
         cmocka_unit_test(test_fuzz_allocation_pattern),
 
-        /* NULL-safety (expected crashes) */
-        cmocka_unit_test(test_arena_create_null),
-        cmocka_unit_test(test_arena_release_null),
-        cmocka_unit_test(test_arena_reset_null),
+        /* Memory Leaks */
+        cmocka_unit_test(test_leak_multi_region_allocation_and_release),
+        cmocka_unit_test(test_leak_realloc_relocations_no_leak),
+        cmocka_unit_test(test_leak_oversized_allocations),
+        cmocka_unit_test(test_leak_reset_cycle_no_growth),
+        cmocka_unit_test(test_leak_strdup_strndup_release),
+
+        /* Edge Cases */
+        cmocka_unit_test(test_edge_arena_create_null),
+        cmocka_unit_test(test_edge_arena_release_null),
+        cmocka_unit_test(test_edge_arena_reset_null),
+        cmocka_unit_test(test_edge_arena_release_clears_pointers),
+        cmocka_unit_test(test_edge_malloc_overflow),
+        cmocka_unit_test(test_edge_realloc_overflow),
+        cmocka_unit_test(test_edge_calloc_overflow),
+        cmocka_unit_test(test_edge_realloc_to_new_region_offset_zero),
+        cmocka_unit_test(test_edge_realloc_alignment_mismatch),
+        cmocka_unit_test(test_edge_realloc_same_size),
+        cmocka_unit_test(test_edge_arena_new_macros),
+        cmocka_unit_test(test_edge_strndup_null_src),
+        cmocka_unit_test(test_edge_strdup_null_src),
+        cmocka_unit_test(test_edge_strndup_embedded_nulls),
+        cmocka_unit_test(test_edge_exact_capacity_fit),
+        cmocka_unit_test(test_edge_all_alignments),
     };
 
     return cmocka_run_group_tests(tests, NULL, NULL);
 }
+
