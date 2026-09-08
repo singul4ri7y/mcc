@@ -310,12 +310,13 @@ static void render_expr(const expr_t *restrict expr, int depth) {
 
     case EXPR_KIND_CALL:
         fputs("!CallExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
+        render_property(depth + 1, "span: %d\n", expr->span);
         render_property(depth + 1, "nargs: %u\n", (unsigned int) expr->n);
         render_property(depth + 1, "callee: ");
         render_expr(expr->as.call.callee, depth + 2);
 
         if(expr->as.call.args) {
+            putc('\n', stdout);
             render_property(depth + 1, "args:\n");
 
             for(uint64_t i = 0; i < expr->n; i++) {
@@ -350,7 +351,7 @@ static void render_expr(const expr_t *restrict expr, int depth) {
         break;
 
     case EXPR_KIND_POST_INC:
-    case EXPR_KIND_POST_DEC:
+    case EXPR_KIND_POST_DEC: {
         const char *kind = expr->kind == EXPR_KIND_POST_INC
             ? "PostInc"
             : "PostDec";
@@ -359,6 +360,7 @@ static void render_expr(const expr_t *restrict expr, int depth) {
         render_property(depth + 1, "");
         render_expr(expr->as.inner, depth + 2);
         break;
+    }
 
     case EXPR_KIND_UNARY:
         fputs("!UnaryExpr\n", stdout);
