@@ -56,7 +56,6 @@ static void arg_err(const char *fmt, ...) {
 
 
 /* Arguments table. */
-// TODO: Maybe use hashmap in the future.
 static opt_t opts[] = {
     { "--help",   "-h",  NULL,         "Display this information", cb_help },
     { "--output", "-o",  "[file]",     "Set output file",          cb_out  },

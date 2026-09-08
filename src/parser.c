@@ -772,7 +772,7 @@ end:
     return res;
 }
 
-/* Register a typedef names to current scope. */
+/* Register a typedef name to current scope. */
 static void register_typedef_name(parser_t *restrict p, const char *name) {
     if(name == NULL) goto out;
 
@@ -1280,7 +1280,7 @@ static void parse_designation(
     else panic(p);
 
 end:
-    return;
+    designation->designator = designator;
 }
 
 /* Parses an initializer and/or initializer list. */
@@ -1314,7 +1314,7 @@ static void parse_initializer(
     init->kind = INIT_KIND_LIST;
     init->span = span_from(p, lbrace);
 
-    buffer_t items;
+    buffer_t items = { 0 };
     status_t stat = BUFFER_CREATE(&items, init_item_t);
     if(!STATUS_ISOK(stat)) {
         parser_fatal_error("failed to create buffer to store initializer list "
@@ -1349,7 +1349,10 @@ static void parse_initializer(
         }
 
         parse_initializer(p, &item.init);
-        item.span = span_combine(p, item.span, item.init.span);
+        if(FAILED_CONSTRUCT(p)) {
+            synchronize_until(p, false, (tk_t []) { TOKEN_COMMA, TOKEN_RBRACE,
+                0x00  /* NULL */});
+        } else item.span = span_combine(p, item.span, item.init.span);
 
         stat = buffer_add(&items, &item);
         if(!STATUS_ISOK(stat)) {
@@ -1357,12 +1360,13 @@ static void parse_initializer(
                                "to buffer");
         }
 
-        if(match(p, TOKEN_COMMA))
-            item.span = span_to(p, item.span, prev(p));
-        else if(!check(p, TOKEN_RBRACE))
-            expect_diag(p, "',' or closing '}'", "after initializer list item");
-
+        bool comma = match(p, TOKEN_COMMA);
+        if(comma) item.span = span_to(p, item.span, prev(p));
         init->span = span_combine(p, init->span, item.span);
+
+        bool rbrace = check(p, TOKEN_RBRACE);
+        if(comma && rbrace) break;
+        else if(!comma) break;
     }
 
     if(match(p, TOKEN_RBRACE))
@@ -2900,6 +2904,9 @@ static void parse_kr_parameter_declarations(
                 param.span = span_combine(p, spec.span, param.declarator->span);
                 use_decl_spec_span = false;
             } else param.span = span_dup(p, param.declarator->span);
+
+            param.decl_spec = spec;
+            param.name = get_declarator_name(param.declarator);
 
             /* Push parameter to the list. */
             status_t stat = buffer_add(old_style_buff, &param);
