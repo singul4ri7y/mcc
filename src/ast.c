@@ -2,18 +2,36 @@
 #include <stdbool.h>
 #include <stdarg.h>
 #include "ast.h"
+#include "diag.h"
 
-#define RENDER_FLAG(flags, flag, name) \
-    if((flags) & (flag)) { \
-        if(!first) putc(' ', stdout); \
-        fputs((name), stdout); \
-        first = false; \
+#define RENDER_FLAG(flags, flag, name)    \
+    if((flags) & (flag)) {                \
+        if(!first) putc(' ', stdout);     \
+        fputs((name), stdout);            \
+        first = false;                    \
     }
 
-static void render_decl_spec(const decl_spec_t *restrict spec, int depth);
-static void render_declarator(const declarator_t *restrict decl, int depth);
-static void render_expr(const expr_t *restrict expr, int depth);
-static void render_decl(decl_t *restrict d, int depth);
+
+static void render_decl_spec(
+    const decl_spec_t *restrict spec,
+    int depth,
+    buffer_t *restrict spans
+);
+static void render_declarator(
+    const declarator_t *restrict decl,
+    int depth,
+    buffer_t *restrict spans
+);
+static void render_expr(
+    const expr_t *restrict expr,
+    int depth,
+    buffer_t *restrict spans
+);
+static void render_decl(
+    decl_t *restrict d,
+    int depth,
+    buffer_t *restrict spans
+);
 
 static void render_indent(int depth) {
     while(depth--)
@@ -31,21 +49,47 @@ static void render_property(int depth, const char *restrict fmt, ...) {
     va_end(args);
 }
 
+static void render_span(
+    buffer_t *restrict spans,
+    int index,
+    int depth
+) {
+
+    render_indent(depth);
+    fputs("- !Span", stdout);
+    if(index < 0) fputs(" [-1]", stdout);
+    putc('\n', stdout);
+
+    const span_t *span = BUFFER_GET(spans, span_t, index);
+    render_property(depth + 1, "start: %lu:%lu\n",
+        (unsigned long) span->start.row,
+        (unsigned long) span->start.col);
+    render_property(depth + 1, "end: %lu:%lu\n",
+        (unsigned long) span->end.row,
+        (unsigned long) span->end.col);
+}
+
 /* Renders a designator list in source order. */
-static void render_designator(const designator_t *restrict desig, int depth) {
+static void render_designator(
+    const designator_t *restrict desig,
+    int depth,
+    buffer_t *restrict spans
+) {
     int idx = 0;
     while(desig != NULL) {
         render_indent(depth);
         printf("[%d]: !Designator\n", idx);
-        render_property(depth + 1, "span: %d\n", desig->span);
+        render_span(spans, desig->span, depth + 1);
 
         switch(desig->kind) {
         case DESIG_KIND_INDEX:
+            putc('\n', stdout);
             render_property(depth + 1, "index: ");
-            render_expr(desig->as.index, depth + 2);
+            render_expr(desig->as.index, depth + 2, spans);
             break;
 
         case DESIG_KIND_FIELD:
+            putc('\n', stdout);
             render_property(depth + 1, "field: '%s'\n", desig->as.field);
             break;
 
@@ -59,29 +103,37 @@ static void render_designator(const designator_t *restrict desig, int depth) {
     }
 }
 
-static void render_designation(const designation_t *restrict desg, int depth) {
+static void render_designation(
+    const designation_t *restrict desg,
+    int depth,
+    buffer_t *restrict spans
+) {
     render_property(depth, "!Designation\n");
-    render_property(depth + 1, "span: %d\n", desg->span);
+    render_span(spans, desg->span, depth + 1);
 
     if(desg->designator) {
         putc('\n', stdout);
         render_property(depth + 1, "designators: ");
         putc('\n', stdout);
-        render_designator(desg->designator, depth + 2);
+        render_designator(desg->designator, depth + 2, spans);
     }
 }
 
-static void render_initializer(const initializer_t *restrict init, int depth) {
+static void render_initializer(
+    const initializer_t *restrict init,
+    int depth,
+    buffer_t *restrict spans
+) {
     if(init->kind == INIT_KIND_NONE) goto end;
 
     if(init->kind == INIT_KIND_EXPR) {
-        render_expr(init->as.expr, depth + 1);
+        render_expr(init->as.expr, depth + 1, spans);
         goto end;
     }
 
     printf("!InitList <%u>", init->nitems);
     putc('\n', stdout);
-    render_property(depth + 1, "span: %u\n", init->span);
+    render_span(spans, init->span, depth + 1);
 
     if(init->nitems > 0 && init->as.items) {
         putc('\n', stdout);
@@ -93,19 +145,18 @@ static void render_initializer(const initializer_t *restrict init, int depth) {
 
             render_indent(depth + 2);
             printf("[%u]: !InitItem\n", i);
-            render_property(depth + 3, "span: %d", item->span);
-            putc('\n', stdout);
+            render_span(spans, item->span, depth + 3);
 
             if(item->designation) {
                 putc('\n', stdout);
-                render_designation(item->designation, depth + 3);
+                render_designation(item->designation, depth + 3, spans);
             }
 
             if(item->init.kind != INIT_KIND_NONE) {
                 putc('\n', stdout);
                 render_indent(depth + 3);
                 fputs("- ", stdout);
-                render_initializer(&item->init, depth + 3);
+                render_initializer(&item->init, depth + 3, spans);
             }
 
             if(i + 1 < init->nitems) putc('\n', stdout);
@@ -196,7 +247,11 @@ static const char *get_assign_kind_name(assign_kind_t kind) {
     }
 }
 
-static void render_literal(const literal_t *restrict lit, int depth) {
+static void render_literal(
+    const literal_t *restrict lit,
+    int depth,
+    buffer_t *restrict spans
+) {
     switch(lit->kind) {
     case LITERAL_KIND_INT:
         fputs("!IntLiteral\n", stdout);
@@ -218,10 +273,11 @@ static void render_literal(const literal_t *restrict lit, int depth) {
         fputs("!Literal\n", stdout);
         break;
     }
-    render_property(depth + 1, "span: %d\n", lit->span);
+    render_span(spans, lit->span, depth + 1);
 
     switch(lit->kind) {
     case LITERAL_KIND_INT:
+        putc('\n', stdout);
         render_property(depth + 1, "value: %llu\n",
             (unsigned long long) lit->as.integer.value);
         render_property(depth + 1, "base: %s\n",
@@ -234,6 +290,7 @@ static void render_literal(const literal_t *restrict lit, int depth) {
         break;
 
     case LITERAL_KIND_FLOAT:
+        putc('\n', stdout);
         render_property(depth + 1, "value: %Lg\n", lit->as.real.value);
         render_property(depth + 1, "suffix: %s\n",
             get_float_suffix_name(lit->as.real.suffix));
@@ -253,6 +310,7 @@ static void render_literal(const literal_t *restrict lit, int depth) {
         break;
 
     case LITERAL_KIND_STRING:
+        putc('\n', stdout);
         render_property(depth + 1, "len: %zu\n", lit->as.str.len);
         render_property(depth + 1, "prefix: %s\n",
             get_ch_prefix_name(lit->as.str.prefix));
@@ -265,55 +323,67 @@ static void render_literal(const literal_t *restrict lit, int depth) {
     }
 }
 
-static void render_type_name(const type_name_t *restrict tn, int depth) {
+static void render_type_name(
+    const type_name_t *restrict tn,
+    int depth,
+    buffer_t *restrict spans
+) {
     fputs("!TypeName\n", stdout);
-    render_property(depth + 1, "span: %d\n\n", tn->span);
+    render_span(spans, tn->span, depth + 1);
 
-    render_decl_spec(&tn->spec, depth + 1);
+    putc('\n', stdout);
+    render_decl_spec(&tn->spec, depth + 1, spans);
 
     if(tn->abstract_declarator) {
         putc('\n', stdout);
-        render_declarator(tn->abstract_declarator, depth + 1);
+        render_declarator(tn->abstract_declarator, depth + 1, spans);
     }
 }
 
-static void render_expr(const expr_t *restrict expr, int depth) {
+static void render_expr(
+    const expr_t *restrict expr,
+    int depth,
+    buffer_t *restrict spans
+) {
     if(!expr) goto end;
 
     switch(expr->kind) {
     case EXPR_KIND_IDENT:
         printf("!Ident '%s'\n", expr->as.ident);
-        render_property(depth + 1, "span: %d\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
         break;
 
     case EXPR_KIND_LITERAL:
-        render_literal(&expr->as.literal, depth);
+        render_literal(&expr->as.literal, depth, spans);
         break;
 
     case EXPR_KIND_GROUP:
         fputs("!GroupExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "");
-        render_expr(expr->as.grouping.inner, depth + 2);
+        render_expr(expr->as.grouping.inner, depth + 2, spans);
         break;
 
     case EXPR_KIND_COMPOUND_LITERAL:
         fputs("!CompoundLiteral\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "");
-        render_type_name(&expr->as.compound.type, depth + 2);
+        render_type_name(&expr->as.compound.type, depth + 2, spans);
         putc('\n', stdout);
         render_indent(depth + 1);
         fputs("- ", stdout);
-        render_initializer(&expr->as.compound.init, depth + 1);
+        render_initializer(&expr->as.compound.init, depth + 1, spans);
         break;
 
     case EXPR_KIND_CALL:
         fputs("!CallExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "nargs: %u\n", (unsigned int) expr->n);
         render_property(depth + 1, "callee: ");
-        render_expr(expr->as.call.callee, depth + 2);
+        render_expr(expr->as.call.callee, depth + 2, spans);
 
         if(expr->as.call.args) {
             putc('\n', stdout);
@@ -322,7 +392,7 @@ static void render_expr(const expr_t *restrict expr, int depth) {
             for(uint64_t i = 0; i < expr->n; i++) {
                 render_indent(depth + 2);
                 printf("[%lu]: ", i);
-                render_expr(expr->as.call.args, depth + 2);
+                render_expr(expr->as.call.args, depth + 2, spans);
 
                 if(i + 1 < expr->n) putc('\n', stdout);
             }
@@ -331,23 +401,25 @@ static void render_expr(const expr_t *restrict expr, int depth) {
 
     case EXPR_KIND_INDEX:
         fputs("!IndexExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "buffer: ");
-        render_expr(expr->as.index.buffer, depth + 2);
+        render_expr(expr->as.index.buffer, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "index: ");
-        render_expr(expr->as.index.idx, depth + 2);
+        render_expr(expr->as.index.idx, depth + 2, spans);
         break;
 
     case EXPR_KIND_MEMBER:
         fputs("!MemberExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "field: '%s'\n", expr->as.member.field);
         render_property(depth + 1, "arrow: %s\n",
             expr->as.member.arrow ? "true" : "false");
         putc('\n', stdout);
         render_property(depth + 1, "object: ");
-        render_expr(expr->as.member.obj, depth + 2);
+        render_expr(expr->as.member.obj, depth + 2, spans);
         break;
 
     case EXPR_KIND_POST_INC:
@@ -356,91 +428,102 @@ static void render_expr(const expr_t *restrict expr, int depth) {
             ? "PostInc"
             : "PostDec";
         printf("!%sExpr\n", kind);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "");
-        render_expr(expr->as.inner, depth + 2);
+        render_expr(expr->as.inner, depth + 2, spans);
         break;
     }
 
     case EXPR_KIND_UNARY:
         fputs("!UnaryExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n", expr->span);
-        render_property(depth + 1, "op: '%s'\n\n",
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
+        render_property(depth + 1, "op: '%s'\n",
             get_unary_kind_name(expr->as.unary.kind));
+        putc('\n', stdout);
         render_property(depth + 1, "");
-        render_expr(expr->as.unary.expr, depth + 2);
+        render_expr(expr->as.unary.expr, depth + 2, spans);
         break;
 
     case EXPR_KIND_SIZEOF_EXPR:
         fputs("!SizeofExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "");
-        render_expr(expr->as.inner, depth + 2);
+        render_expr(expr->as.inner, depth + 2, spans);
         break;
 
     case EXPR_KIND_SIZEOF_TYPE:
         fputs("!SizeofType\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "");
-        render_type_name(&expr->as.sizeof_type.type, depth + 2);
+        render_type_name(&expr->as.sizeof_type.type, depth + 2, spans);
         break;
 
     case EXPR_KIND_CAST:
         fputs("!CastExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
-        render_property(depth + 1, "");
-        render_type_name(&expr->as.cast.type, depth + 2);
+        render_span(spans, expr->span, depth + 1);
         putc('\n', stdout);
         render_property(depth + 1, "");
-        render_expr(expr->as.cast.expr, depth + 2);
+        render_type_name(&expr->as.cast.type, depth + 2, spans);
+        putc('\n', stdout);
+        render_property(depth + 1, "");
+        render_expr(expr->as.cast.expr, depth + 2, spans);
         break;
 
     case EXPR_KIND_BINARY:
         fputs("!BinaryExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n", expr->span);
-        render_property(depth + 1, "op: '%s'\n\n",
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
+        render_property(depth + 1, "op: '%s'\n",
             get_binary_kind_name(expr->as.binary.kind));
+        putc('\n', stdout);
         render_property(depth + 1, "lhs: ");
-        render_expr(expr->as.binary.lhs, depth + 2);
+        render_expr(expr->as.binary.lhs, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "rhs: ");
-        render_expr(expr->as.binary.rhs, depth + 2);
+        render_expr(expr->as.binary.rhs, depth + 2, spans);
         break;
 
     case EXPR_KIND_COND:
         fputs("!CondExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "cond: ");
-        render_expr(expr->as.conditional.cond, depth + 2);
+        render_expr(expr->as.conditional.cond, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "then: ");
-        render_expr(expr->as.conditional.then, depth + 2);
+        render_expr(expr->as.conditional.then, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "otherwise: ");
-        render_expr(expr->as.conditional.otherwise, depth + 2);
+        render_expr(expr->as.conditional.otherwise, depth + 2, spans);
         break;
 
     case EXPR_KIND_ASSIGN:
         fputs("!AssignExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "op: '%s'",
             get_assign_kind_name(expr->as.assign.kind));
         putc('\n', stdout);
         render_property(depth + 1, "lhs: ");
-        render_expr(expr->as.assign.lhs, depth + 2);
+        render_expr(expr->as.assign.lhs, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "rhs: ");
-        render_expr(expr->as.assign.rhs, depth + 2);
+        render_expr(expr->as.assign.rhs, depth + 2, spans);
         break;
 
     case EXPR_KIND_COMMA:
         fputs("!CommaExpr\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", expr->span);
+        render_span(spans, expr->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "lhs: ");
-        render_expr(expr->as.comma.lhs, depth + 2);
+        render_expr(expr->as.comma.lhs, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "rhs: ");
-        render_expr(expr->as.comma.rhs, depth + 2);
+        render_expr(expr->as.comma.rhs, depth + 2, spans);
         break;
 
     default:
@@ -452,22 +535,26 @@ end:
     return;
 }
 
-static void render_stmt(const stmt_t *restrict stmt, int depth) {
+static void render_stmt(
+    const stmt_t *restrict stmt,
+    int depth,
+    buffer_t *restrict spans
+) {
     if(!stmt) goto end;
     switch(stmt->kind) {
     case STMT_KIND_EMPTY:
         fputs("!EmptyStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
         break;
 
     case STMT_KIND_EXPR:
         fputs("!ExprStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
 
         if(stmt->as.expr) {
             putc('\n', stdout);
             render_property(depth + 1, "");
-            render_expr(stmt->as.expr, depth + 2);
+            render_expr(stmt->as.expr, depth + 2, spans);
         }
         break;
 
@@ -475,9 +562,10 @@ static void render_stmt(const stmt_t *restrict stmt, int depth) {
         size_t nblocks = stmt->as.block_stmt.nblocks;
 
         printf("!BlockStmt <%lu>\n", nblocks);
-        render_property(depth + 1, "span: %d\n\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
 
         if(nblocks > 0 && stmt->as.block_stmt.blocks) {
+            putc('\n', stdout);
             render_property(depth + 1, "items:");
             putc('\n', stdout);
 
@@ -487,8 +575,8 @@ static void render_stmt(const stmt_t *restrict stmt, int depth) {
                 render_indent(depth + 2);
                 printf("[%zu]: ", i);
                 if(item->kind == BLOCK_ITEM_KIND_DECL)
-                    render_decl(&item->as.decl, depth + 2);
-                else render_stmt(&item->as.stmt, depth + 2);
+                    render_decl(&item->as.decl, depth + 2, spans);
+                else render_stmt(&item->as.stmt, depth + 2, spans);
 
                 if(i + 1 < nblocks) putc('\n', stdout);
             }
@@ -498,80 +586,88 @@ static void render_stmt(const stmt_t *restrict stmt, int depth) {
 
     case STMT_KIND_LABEL:
         printf("!LabelStmt '%s'\n", stmt->as.label.name);
-        render_property(depth + 1, "span: %d\n\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "");
-        render_stmt(stmt->as.label.stmt, depth + 2);
+        render_stmt(stmt->as.label.stmt, depth + 2, spans);
         break;
 
     case STMT_KIND_CASE:
         fputs("!CaseStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "cond: ");
-        render_expr(stmt->as.case_stmt.expr, depth + 2);
+        render_expr(stmt->as.case_stmt.expr, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "stmt: ");
-        render_stmt(stmt->as.case_stmt.stmt, depth + 2);
+        render_stmt(stmt->as.case_stmt.stmt, depth + 2, spans);
         break;
 
     case STMT_KIND_DEFAULT:
         fputs("!DefaultStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "");
-        render_stmt(stmt->as.default_stmt, depth + 2);
+        render_stmt(stmt->as.default_stmt, depth + 2, spans);
         break;
 
     case STMT_KIND_IF:
         fputs("!IfStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "cond: ");
-        render_expr(stmt->as.if_stmt.cond, depth + 2);
+        render_expr(stmt->as.if_stmt.cond, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "then: ");
-        render_stmt(stmt->as.if_stmt.then, depth + 2);
+        render_stmt(stmt->as.if_stmt.then, depth + 2, spans);
 
         if(stmt->as.if_stmt.else_then) {
             putc('\n', stdout);
             render_property(depth + 1, "else: ");
-            render_stmt(stmt->as.if_stmt.else_then, depth + 2);
+            render_stmt(stmt->as.if_stmt.else_then, depth + 2, spans);
         }
         break;
 
     case STMT_KIND_SWITCH:
         fputs("!SwitchStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "cond: ");
-        render_expr(stmt->as.switch_stmt.cond, depth + 2);
+        render_expr(stmt->as.switch_stmt.cond, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "body: ");
-        render_stmt(stmt->as.switch_stmt.on, depth + 2);
+        render_stmt(stmt->as.switch_stmt.on, depth + 2, spans);
         break;
 
     case STMT_KIND_WHILE:
         fputs("!WhileStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "cond: ");
-        render_expr(stmt->as.while_stmt.cond, depth + 2);
+        render_expr(stmt->as.while_stmt.cond, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "loop: ");
-        render_stmt(stmt->as.while_stmt.loop, depth + 2);
+        render_stmt(stmt->as.while_stmt.loop, depth + 2, spans);
         break;
 
     case STMT_KIND_DO_WHILE:
         fputs("!DoWhileStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
+        putc('\n', stdout);
         render_property(depth + 1, "loop: ");
-        render_stmt(stmt->as.do_while.loop, depth + 2);
+        render_stmt(stmt->as.do_while.loop, depth + 2, spans);
         putc('\n', stdout);
         render_property(depth + 1, "cond: ");
-        render_expr(stmt->as.do_while.cond, depth + 2);
+        render_expr(stmt->as.do_while.cond, depth + 2, spans);
         break;
 
     case STMT_KIND_FOR: {
         printf("!ForStmt [desugared]\n");
-        render_property(depth + 1, "span: %d\n\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
 
         size_t nblocks = stmt->as.block_stmt.nblocks;
         if(nblocks > 0 && stmt->as.block_stmt.blocks) {
+            putc('\n', stdout);
             render_property(depth + 1, "items:\n");
 
             for(size_t i = 0; i < nblocks; i++) {
@@ -581,9 +677,9 @@ static void render_stmt(const stmt_t *restrict stmt, int depth) {
                 printf("[%zu]: ", i);
 
                 if(item->kind == BLOCK_ITEM_KIND_DECL)
-                    render_decl(&item->as.decl, depth + 2);
+                    render_decl(&item->as.decl, depth + 2, spans);
                 else
-                    render_stmt(&item->as.stmt, depth + 2);
+                    render_stmt(&item->as.stmt, depth + 2, spans);
 
                 putc('\n', stdout);
             }
@@ -593,27 +689,27 @@ static void render_stmt(const stmt_t *restrict stmt, int depth) {
 
     case STMT_KIND_GOTO:
         printf("!GotoStmt '%s'\n", stmt->as.goto_stmt.label);
-        render_property(depth + 1, "span: %d\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
         break;
 
     case STMT_KIND_CONTINUE:
         fputs("!ContinueStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
         break;
 
     case STMT_KIND_BREAK:
         fputs("!BreakStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
         break;
 
     case STMT_KIND_RETURN:
         fputs("!ReturnStmt\n", stdout);
-        render_property(depth + 1, "span: %d\n", stmt->span);
+        render_span(spans, stmt->span, depth + 1);
 
         if(stmt->as.return_stmt.expr) {
             putc('\n', stdout);
             render_property(depth + 1, "");
-            render_expr(stmt->as.return_stmt.expr, depth + 2);
+            render_expr(stmt->as.return_stmt.expr, depth + 2, spans);
         }
         break;
 
@@ -655,7 +751,11 @@ out:
     return res;
 }
 
-static void render_tag_spec(const tag_spec_t *restrict tag, int depth) {
+static void render_tag_spec(
+    const tag_spec_t *restrict tag,
+    int depth,
+    buffer_t *restrict spans
+) {
     if(tag->kind == TAG_KIND_NONE) goto end;
 
     if(tag->complete) {
@@ -663,9 +763,9 @@ static void render_tag_spec(const tag_spec_t *restrict tag, int depth) {
         putc('\n', stdout);
     } else fputs("!TagSpec [type/opaque]", stdout);
 
-    render_property(depth + 1, "span: %d", tag->span);
-    putc('\n', stdout);
+    render_span(spans, tag->span, depth + 1);
 
+    putc('\n', stdout);
     render_property(depth + 1, "type: ");
     switch(tag->kind) {
     case TAG_KIND_STRUCT: fputs("struct", stdout); break;
@@ -695,7 +795,7 @@ static void render_tag_spec(const tag_spec_t *restrict tag, int depth) {
 
                 if(items[i].value) {
                     render_property(depth + 3, "value: ");
-                    render_expr(items[i].value, depth + 4);
+                    render_expr(items[i].value, depth + 4, spans);
                 }
 
                 if(i + 1 < tag->nitems) putc('\n', stdout);
@@ -709,17 +809,17 @@ static void render_tag_spec(const tag_spec_t *restrict tag, int depth) {
             render_indent(depth + 2);
             printf("[%u]: !Field\n", i);
 
-            render_decl_spec(&fields[i].spec, depth + 3);
+            render_decl_spec(&fields[i].spec, depth + 3, spans);
 
             if(fields[i].declarator) {
                 putc('\n', stdout);
-                render_declarator(fields[i].declarator, depth + 3);
+                render_declarator(fields[i].declarator, depth + 3, spans);
             }
 
             if(fields[i].bit_width) {
                 putc('\n', stdout);
                 render_property(depth + 3, "bitwidth: ");
-                render_expr(fields[i].bit_width, depth + 4);
+                render_expr(fields[i].bit_width, depth + 4, spans);
             }
 
             if(i + 1 < tag->nitems) putc('\n', stdout);
@@ -730,11 +830,14 @@ end:
     return;
 }
 
-static void render_decl_spec(const decl_spec_t *restrict spec, int depth) {
+static void render_decl_spec(
+    const decl_spec_t *restrict spec,
+    int depth,
+    buffer_t *restrict spans
+) {
     render_property(depth, "!DeclSpec");
     putc('\n', stdout);
-    render_property(depth + 1, "span: %d", spec->span);
-    putc('\n', stdout);
+    render_span(spans, spec->span, depth + 1);
 
     if(spec->tag_spec.kind != TAG_KIND_NONE) {
         putc('\n', stdout);
@@ -742,12 +845,13 @@ static void render_decl_spec(const decl_spec_t *restrict spec, int depth) {
             render_property(depth + 1, "tag: ");
         }
 
-        render_tag_spec(&spec->tag_spec, depth + 1);
+        render_tag_spec(&spec->tag_spec, depth + 1, spans);
         goto end;
     }
 
     bool first = true;
     if(spec->storage != STORAGE_CLASS_NONE) {
+        putc('\n', stdout);
         render_property(depth + 1, "storage class: ");
         RENDER_FLAG(spec->storage, STORAGE_CLASS_TYPEDEF,  "typedef");
         RENDER_FLAG(spec->storage, STORAGE_CLASS_STATIC,   "static");
@@ -800,6 +904,8 @@ static void render_decl_spec(const decl_spec_t *restrict spec, int depth) {
         RENDER_FLAG(spec->types, TYPE_IMAGINARY, "_Imaginary");
     }
     else if(spec->tdef_name) {
+        if(first == false)
+            putc('\n', stdout);
         render_property(depth + 1, "type specifier: %s [typedef]",
             spec->tdef_name);
     }
@@ -808,12 +914,15 @@ end:
     putc('\n', stdout);
 }
 
-static void render_ptr(const pointer_t *restrict ptr, int depth) {
+static void render_ptr(
+    const pointer_t *restrict ptr,
+    int depth,
+    buffer_t *restrict spans
+) {
     if(ptr == NULL) goto end;
 
     render_property(depth, "!Ptr");
     putc('\n', stdout);
-    render_property(depth + 1, "span: %d\n\n", ptr->span);
 
     int idx = 0;
     while(ptr != NULL) {
@@ -826,7 +935,10 @@ static void render_ptr(const pointer_t *restrict ptr, int depth) {
         RENDER_FLAG(ptr->quals, TYPE_QUAL_VOLATILE, "volatile");
 
         putc('\n', stdout);
+        render_span(spans, ptr->span, depth + 2);
+
         ptr = ptr->next;
+        if(ptr != NULL) putc('\n', stdout);
         idx++;
     }
 
@@ -836,12 +948,13 @@ end:
 
 static void render_direct_declarator(
     const direct_declarator_t *restrict dd,
-    int depth
+    int depth,
+    buffer_t *restrict spans
 ) {
     if(!dd || dd->kind == DD_KIND_NONE) goto end;
 
     fputs("!DirectDeclarator\n", stdout);
-    render_property(depth + 1, "span: %d", dd->span);
+    render_span(spans, dd->span, depth + 1);
     putc('\n', stdout);
     render_property(depth + 1, "kind: ");
 
@@ -856,7 +969,7 @@ static void render_direct_declarator(
 
     case DD_KIND_PAREN:
         fputs("( <declarator> )\n", stdout);
-        render_declarator(dd->as.paren, depth + 2);
+        render_declarator(dd->as.paren, depth + 2, spans);
         break;
 
     case DD_KIND_ARRAY: {
@@ -894,7 +1007,7 @@ static void render_direct_declarator(
 
         if(dd->as.array.size) {
             render_property(depth + 2, "size: ");
-            render_expr(dd->as.array.size, depth + 2);
+            render_expr(dd->as.array.size, depth + 2, spans);
         }
         break;
     }
@@ -907,48 +1020,55 @@ static void render_direct_declarator(
     if(dd->base) {
         putc('\n', stdout);
         render_property(depth + 1, "base: ");
-        render_direct_declarator(dd->base, depth + 1);
+        render_direct_declarator(dd->base, depth + 1, spans);
     }
 
 end:
     return;
 }
 
-static void render_declarator(const declarator_t *restrict decl, int depth) {
+static void render_declarator(
+    const declarator_t *restrict decl,
+    int depth,
+    buffer_t *restrict spans
+) {
     if(!decl) return;
 
     render_property(depth, "!Declarator");
     putc('\n', stdout);
 
-    render_property(depth + 1, "span: %d", decl->span);
-    putc('\n', stdout);
+    render_span(spans, decl->span, depth + 1);
 
     if(decl->ptr != NULL) {
         putc('\n', stdout);
-        render_ptr(decl->ptr, depth + 1);
+        render_ptr(decl->ptr, depth + 1, spans);
     }
 
     if(decl->dd != NULL) {
         putc('\n', stdout);
         render_property(depth + 1, "");
-        render_direct_declarator(decl->dd, depth + 1);
+        render_direct_declarator(decl->dd, depth + 1, spans);
     }
 }
 
-static void render_func_decl(const decl_t *restrict d) {
+static void render_func_decl(
+    const decl_t *restrict d,
+    buffer_t *restrict spans
+) {
     printf("!FuncDecl '%s'\n", get_name_from_dd(d->as.func.declarator->dd));
-    render_property(1, "span: %d\n", d->span);
+    render_span(spans, d->span, 1);
+    putc('\n', stdout);
     render_property(1, "K&R: %s\n",
         d->as.func.declarator->dd->as.func.is_kr ? "true" : "false");
 
     if(!d->as.func.declarator->dd->as.func.is_kr) {
         putc('\n', stdout);
-        render_decl_spec(&d->declspec, 1);
+        render_decl_spec(&d->declspec, 1, spans);
     }
 
     if(d->as.func.declarator->ptr != NULL) {
         putc('\n', stdout);
-        render_ptr(d->as.func.declarator->ptr, 1);
+        render_ptr(d->as.func.declarator->ptr, 1, spans);
     }
 
     const parameter_t *params = d->as.func.declarator->dd->as.func.params;
@@ -968,7 +1088,7 @@ static void render_func_decl(const decl_t *restrict d) {
         if(p->name) printf(" '%s'\n", p->name);
         else fputs(" [abstract]\n", stdout);
 
-        render_property(3, "span: %d\n", p->span);
+        render_span(spans, p->span, 3);
 
         if(p->kind == PARAM_KIND_VARIADIC) {
             putc('\n', stdout);
@@ -982,9 +1102,9 @@ static void render_func_decl(const decl_t *restrict d) {
         }
 
         putc('\n', stdout);
-        render_decl_spec(&p->decl_spec, 3);
+        render_decl_spec(&p->decl_spec, 3, spans);
         putc('\n', stdout);
-        render_declarator(p->declarator, 3);
+        render_declarator(p->declarator, 3, spans);
 
         if(i + 1 < (size_t) nparams) putc('\n', stdout);
     }
@@ -1002,12 +1122,12 @@ static void render_func_decl(const decl_t *restrict d) {
             if(p->name) printf(" '%s'\n", p->name);
             else fputs(" [abstract]\n", stdout);
 
-            render_property(3, "span: %d\n", p->span);
+            render_span(spans, p->span, 3);
 
             putc('\n', stdout);
-            render_decl_spec(&p->decl_spec, 3);
+            render_decl_spec(&p->decl_spec, 3, spans);
             putc('\n', stdout);
-            render_declarator(p->declarator, 3);
+            render_declarator(p->declarator, 3, spans);
 
             if(i + 1 < (size_t) d->n) putc('\n', stdout);
         }
@@ -1015,13 +1135,14 @@ static void render_func_decl(const decl_t *restrict d) {
 
     putc('\n', stdout);
     render_property(1, "body: ");
-    render_stmt(d->as.func.body, 2);
+    render_stmt(d->as.func.body, 2, spans);
 }
 
 static void render_init_decls_list(
     uint64_t n,
     init_declarator_t *decls,
-    int depth
+    int depth,
+    buffer_t *restrict spans
 ) {
     if(n == 0 || decls == NULL) return;
 
@@ -1035,53 +1156,64 @@ static void render_init_decls_list(
         printf("[%zu]: !InitDeclarator '%s'\n", (size_t) i,
             get_name_from_dd(init_decl->declarator->dd));
 
-        render_property(depth + 2, "span: %d", init_decl->span);
-        putc('\n', stdout);
+        render_span(spans, init_decl->span, depth + 2);
 
         if(init_decl->declarator) {
             putc('\n', stdout);
-            render_declarator(init_decl->declarator, depth + 2);
+            render_declarator(init_decl->declarator, depth + 2, spans);
         }
 
         if(init_decl->init.kind != INIT_KIND_NONE) {
             putc('\n', stdout);
             render_property(depth + 2, "initializer: ");
-            render_initializer(&init_decl->init, depth + 2);
+            render_initializer(&init_decl->init, depth + 2, spans);
         }
     }
 }
 
-static void render_var_decl(decl_t *restrict d, int depth) {
+static void render_var_decl(
+    decl_t *restrict d,
+    int depth,
+    buffer_t *restrict spans
+) {
     fputs("!VarDecl\n", stdout);
-    render_property(depth + 1, "span: %d", d->span);
-    putc('\n', stdout);
+    render_span(spans, d->span, depth + 1);
 
-    render_decl_spec(&d->declspec, depth + 1);
-    render_init_decls_list(d->n, d->as.init_decls, depth + 1);
+    putc('\n', stdout);
+    render_decl_spec(&d->declspec, depth + 1, spans);
+    render_init_decls_list(d->n, d->as.init_decls, depth + 1, spans);
 }
 
-static void render_type_decl(decl_t *restrict d, int depth) {
+static void render_type_decl(
+    decl_t *restrict d,
+    int depth,
+    buffer_t *restrict spans
+) {
     fputs("!TypeDecl\n", stdout);
-    render_property(depth + 1, "span: %d", d->span);
-    putc('\n', stdout);
+    render_span(spans, d->span, depth + 1);
 
-    render_decl_spec(&d->declspec, depth + 1);
-    render_init_decls_list(d->n, d->as.init_decls, depth + 1);
+    putc('\n', stdout);
+    render_decl_spec(&d->declspec, depth + 1, spans);
+    render_init_decls_list(d->n, d->as.init_decls, depth + 1, spans);
 }
 
-static void render_decl(decl_t *restrict d, int depth) {
+static void render_decl(
+    decl_t *restrict d,
+    int depth,
+    buffer_t *restrict spans
+) {
     switch(d->kind) {
     case DECL_KIND_FUNC:
         render_indent(depth);
-        render_func_decl(d);
+        render_func_decl(d, spans);
         break;
 
     case DECL_KIND_OBJ:
-        render_var_decl(d, depth);
+        render_var_decl(d, depth, spans);
         break;
 
     case DECL_KIND_TYPE:
-        render_type_decl(d, depth);
+        render_type_decl(d, depth, spans);
         break;
 
     default:
@@ -1092,9 +1224,12 @@ static void render_decl(decl_t *restrict d, int depth) {
 }
 
 /* Prints the complete translation unit AST. */
-void ast_dump_mc_translation_unit(buffer_t *restrict decls) {
+void ast_dump_mc_translation_unit(
+    buffer_t *restrict decls,
+    buffer_t *restrict spans
+) {
     BUFFER_FOREACH(decls, decl_t, d) {
-        render_decl(d, 0);
+        render_decl(d, 0, spans);
         fputs("\n\n", stdout);
     }
 }

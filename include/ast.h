@@ -490,6 +490,9 @@ struct expr {
 
 
 /* Prints an entire translation unit AST. */
-void ast_dump_mc_translation_unit(buffer_t *restrict decls);
+void ast_dump_mc_translation_unit(
+    buffer_t *restrict decls,
+    buffer_t *restrict spans
+);
 
 #endif  // MCC_AST_H

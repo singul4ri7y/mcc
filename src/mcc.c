@@ -168,7 +168,7 @@ status_t driver(compile_ctx_t *restrict cctx) {
         /* Print AST stage. */
         if(cctx->flags.stage == STAGE_AST) {
             diag_dump(&report, &spans, &src);
-            ast_dump_mc_translation_unit(&decls);
+            ast_dump_mc_translation_unit(&decls, &spans);
             goto end;
         }
 
