@@ -179,4 +179,4 @@ status_t lex_scan_tokens(
     buffer_t *restrict kind_buff, buffer_t *restrict rest_buff
 );
 
-#endif  // MCC_LEX_H
+#endif  /* MCC_LEX_H */

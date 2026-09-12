@@ -1173,7 +1173,7 @@ static void test_fuzz_allocation_pattern(void **state) {
     arena_release(&a);
 }
 
-// baseline test for reset null
+/* Baseline test for reset null. */
 static void test_arena_reset_null(void **state) {
     arena_reset(NULL);
 }

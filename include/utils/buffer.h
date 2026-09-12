@@ -34,7 +34,7 @@
 
 #ifndef _BUFFER_FOREACH_EXPAND
 #define _BUFFER_FOREACH_EXPAND(_1, _2, _3, _4, FN, ...)  FN
-#endif  // _BUFFER_FOREACH_EXPAND
+#endif  /* _BUFFER_FOREACH_EXPAND */
 
 #define BUFFER_FOREACH(...) _BUFFER_FOREACH_EXPAND(__VA_ARGS__,               \
     BUFFER_FOREACHi, BUFFER_FOREACH0)(__VA_ARGS__)
@@ -48,7 +48,7 @@
     BUFFER_FOREACH_REVERSEi(buff, type, value, (buff)->count - 1)
 #ifndef _BUFFER_FOREACH_REVERSE_EXPAND
 #define _BUFFER_FOREACH_REVERSE_EXPAND(_1, _2, _3, _4, FN, ...)  FN
-#endif  // _BUFFER_FOREACH_REVERSE_EXPAND
+#endif  /* _BUFFER_FOREACH_REVERSE_EXPAND */
 #define BUFFER_FOREACH_REVERSE(...) _BUFFER_FOREACH_REVERSE_EXPAND(           \
     __VA_ARGS__, BUFFER_FOREACH_REVERSEi, BUFFER_FOREACH_REVERSE0)(__VA_ARGS__)
 
@@ -106,4 +106,4 @@ status_t buffer_arena_migrate(buffer_t *restrict buff, arena_t *restrict arena);
 /* Destroy a buffer. */
 void buffer_release(buffer_t *restrict buff);
 
-#endif  // MCC_BUFFER_H
+#endif  /* MCC_BUFFER_H */

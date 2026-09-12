@@ -51,4 +51,4 @@ bool parser_everything_aight(parser_t *restrict p);
 /* Destroy parser. */
 void parser_release(parser_t *restrict p);
 
-#endif  // MCC_PARSER_H
+#endif  /* MCC_PARSER_H */

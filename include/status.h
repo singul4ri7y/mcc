@@ -1,7 +1,7 @@
 #ifndef MCC_STATUS_H
 #define MCC_STATUS_H
 
-/* Only status of 0 refers OK. Negative integer is returned in case of 
+/* Only status of 0 refers OK. Negative integer is returned in case of
    errors. */
 #define STATUS_ISOK(expr)    ((expr) == 0)
 
@@ -28,4 +28,4 @@ typedef enum status {
    STATUS_NOSCOPE = -6
 } status_t;
 
-#endif  // MCC_STATUS_H
+#endif  /* MCC_STATUS_H */

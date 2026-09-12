@@ -75,4 +75,4 @@ bool diag_dump(
     src_t *restrict src
 );
 
-#endif  // MCC_DIAG_H
+#endif  /* MCC_DIAG_H */

@@ -52,4 +52,4 @@ status_t compile_ctx_create(compile_ctx_t *restrict cctx);
 /* Releases compile context. */
 void compile_ctx_release(compile_ctx_t *restrict cctx);
 
-#endif  // MCC_H
+#endif  /* MCC_H */

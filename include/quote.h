@@ -4,4 +4,4 @@
 /* Literally does what it says. */
 const char *fetch_wisdom(void);
 
-#endif  // MCC_QUOTE_H
+#endif  /* MCC_QUOTE_H */

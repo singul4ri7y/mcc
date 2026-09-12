@@ -9,7 +9,7 @@
 #ifndef ARENA_DEFAULT_REGION_SIZE
 /* 64KB. */
 #define ARENA_DEFAULT_REGION_SIZE    (64 * 1024)
-#endif  // ARENA_DEFAULT_REGION_SIZE
+#endif  /* ARENA_DEFAULT_REGION_SIZE */
 
 /* Helper macros. */
 #define ARENA_ALIGNOF(type)            offsetof(struct { char c; type x; }, x)
@@ -82,4 +82,4 @@ char *arena_strdup(arena_t *restrict arena, const char *s);
 /* Release/destroy/free an arena. */
 void arena_release(arena_t *restrict arena);
 
-#endif  // MCC_ARENA_H
+#endif  /* MCC_ARENA_H */

@@ -495,4 +495,4 @@ void ast_dump_mc_translation_unit(
     buffer_t *restrict spans
 );
 
-#endif  // MCC_AST_H
+#endif  /* MCC_AST_H */

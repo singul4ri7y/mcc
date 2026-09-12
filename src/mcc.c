@@ -209,7 +209,7 @@ void vtp_enable(void) {
     DWORD mode = 0;
     GetConsoleMode(h, &mode);
     SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
-#endif  // _WIN32
+#endif  /* _WIN32 */
 }
 
 /* Populates compile context with default values. */
