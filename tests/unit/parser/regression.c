@@ -142,10 +142,11 @@ static void assert_parses_clean(const char *src) {
 /* BUG (parser.c:3413): NULL `res` deref on the '(' branch. */
 static void regression_parenthesized_declarator(void **state) {
     (void)state;
-    assert_parses_clean("int (x);");
+    const char *src = "int (x);";
+    assert_parses_clean(src);
     parser_fixture_t fx;
     parser_fixture_init(&fx);
-    parse_source_ok(&fx, "int (x);");
+    parse_source_ok(&fx, src);
     assert_decl_count(&fx, 1);
     {
         decl_t *d = decl_at(&fx, 0);
@@ -161,10 +162,11 @@ static void regression_parenthesized_declarator(void **state) {
 /* BUG (parser.c:3413): same NULL `res` deref as (1). */
 static void regression_pointer_paren(void **state) {
     (void)state;
-    assert_parses_clean("int (*x);");
+    const char *src = "int (*x);";
+    assert_parses_clean(src);
     parser_fixture_t fx;
     parser_fixture_init(&fx);
-    parse_source_ok(&fx, "int (*x);");
+    parse_source_ok(&fx, src);
     assert_decl_count(&fx, 1);
     {
         decl_t *d = decl_at(&fx, 0);
@@ -181,10 +183,11 @@ static void regression_pointer_paren(void **state) {
 /* BUG (parser.c:3413): paren prefix crashes before the array suffix. */
 static void regression_pointer_to_array(void **state) {
     (void)state;
-    assert_parses_clean("int (*x)[10];");
+    const char *src = "int (*x)[10];";
+    assert_parses_clean(src);
     parser_fixture_t fx;
     parser_fixture_init(&fx);
-    parse_source_ok(&fx, "int (*x)[10];");
+    parse_source_ok(&fx, src);
     assert_decl_count(&fx, 1);
     {
         decl_t *d = decl_at(&fx, 0);
@@ -200,10 +203,11 @@ static void regression_pointer_to_array(void **state) {
 /* BUG (parser.c:3413): same NULL `res` deref as (1). */
 static void regression_pointer_to_function(void **state) {
     (void)state;
-    assert_parses_clean("int (*x)(int a);");
+    const char *src = "int (*x)(int a);";
+    assert_parses_clean(src);
     parser_fixture_t fx;
     parser_fixture_init(&fx);
-    parse_source_ok(&fx, "int (*x)(int a);");
+    parse_source_ok(&fx, src);
     assert_decl_count(&fx, 1);
     {
         decl_t *d = decl_at(&fx, 0);
@@ -218,10 +222,11 @@ static void regression_pointer_to_function(void **state) {
 /* BUG (parser.c:3413): same NULL `res` deref as (1). */
 static void regression_array_of_func_ptr(void **state) {
     (void)state;
-    assert_parses_clean("int (*x[10])(int a);");
+    const char *src = "int (*x[10])(int a);";
+    assert_parses_clean(src);
     parser_fixture_t fx;
     parser_fixture_init(&fx);
-    parse_source_ok(&fx, "int (*x[10])(int a);");
+    parse_source_ok(&fx, src);
     assert_decl_count(&fx, 1);
     {
         decl_t *d = decl_at(&fx, 0);
@@ -235,10 +240,11 @@ static void regression_array_of_func_ptr(void **state) {
 /* BUG (parser.c:4111): `else_then->span` read BEFORE the assignment. */
 static void regression_if_else(void **state) {
     (void)state;
-    assert_parses_clean("int f(int a){ if (a) return 1; else return 0; }");
+    const char *src = "int f(int a){ if (a) return 1; else return 0; }";
+    assert_parses_clean(src);
     parser_fixture_t fx;
     parser_fixture_init(&fx);
-    parse_source_ok(&fx, "int f(int a){ if (a) return 1; else return 0; }");
+    parse_source_ok(&fx, src);
     {
         stmt_t *body = ptest_func_body(&fx, 0);
         size_t n = 0;
@@ -255,12 +261,12 @@ static void regression_if_else(void **state) {
 /* BUG (parser.c:4111): same NULL `else_then` deref as (6). */
 static void regression_if_else_blocks(void **state) {
     (void)state;
-    assert_parses_clean(
-        "int f(int a){ if (a) { return 1; } else { return 0; } }");
+    const char *src =
+        "int f(int a){ if (a) { return 1; } else { return 0; } }";
+    assert_parses_clean(src);
     parser_fixture_t fx;
     parser_fixture_init(&fx);
-    parse_source_ok(&fx,
-        "int f(int a){ if (a) { return 1; } else { return 0; } }");
+    parse_source_ok(&fx, src);
     {
         stmt_t *body = ptest_func_body(&fx, 0);
         size_t n = 0;
@@ -451,10 +457,11 @@ static void regression_brace_semicolon_no_hang(void **state) {
  * BUG: segfaults on the abstract path (same NULL `res` family as 1-5). */
 static void regression_abstract_paren_sizeof(void **state) {
     (void)state;
-    assert_parses_clean("int x = sizeof(int (*)[10]);");
+    const char *src = "int x = sizeof(int (*)[10]);";
+    assert_parses_clean(src);
     parser_fixture_t fx;
     parser_fixture_init(&fx);
-    parse_source_ok(&fx, "int x = sizeof(int (*)[10]);");
+    parse_source_ok(&fx, src);
     assert_decl_count(&fx, 1);
     parser_fixture_release(&fx);
 }
@@ -463,10 +470,11 @@ static void regression_abstract_paren_sizeof(void **state) {
  * BUG: segfaults (same family as 22). */
 static void regression_abstract_paren_cast(void **state) {
     (void)state;
-    assert_parses_clean("int x = (int (*)(int))0;");
+    const char *src = "int x = (int (*)(int))0;";
+    assert_parses_clean(src);
     parser_fixture_t fx;
     parser_fixture_init(&fx);
-    parse_source_ok(&fx, "int x = (int (*)(int))0;");
+    parse_source_ok(&fx, src);
     assert_decl_count(&fx, 1);
     parser_fixture_release(&fx);
 }

@@ -161,9 +161,9 @@ static void global_typedef_declaration_and_use(void **state) {
 
     decl_t *tdef = decl_at(&fx, 0);
     decl_t *use = decl_at(&fx, 1);
-    /* The parser keeps typedefs as object-kind decls with the typedef
+    /* The parser keeps typedefs as type-kind decls with the typedef
      * storage bit set. */
-    assert_int_equal(tdef->kind, DECL_KIND_OBJ);
+    assert_int_equal(tdef->kind, DECL_KIND_TYPE);
     assert_true((tdef->declspec.storage & STORAGE_CLASS_TYPEDEF) != 0);
     assert_string_equal(
         ptest_declarator_name(tdef->as.init_decls[0].declarator), "myint");

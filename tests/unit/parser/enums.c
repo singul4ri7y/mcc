@@ -22,7 +22,7 @@ static void enum_basic(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_EMPTY);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->n, 0);
     assert_int_equal(d->declspec.types, TYPE_NONE);
     assert_int_equal(d->declspec.tag_spec.kind, TAG_KIND_ENUM);
@@ -53,7 +53,7 @@ static void enum_single(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_EMPTY);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->n, 0);
     assert_int_equal(d->declspec.tag_spec.kind, TAG_KIND_ENUM);
     assert_true(d->declspec.tag_spec.has_name);
@@ -79,7 +79,7 @@ static void enum_multiple(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_EMPTY);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->n, 0);
     assert_int_equal(d->declspec.tag_spec.kind, TAG_KIND_ENUM);
     assert_true(d->declspec.tag_spec.has_name);
@@ -111,7 +111,7 @@ static void enum_explicit_values(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_EMPTY);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->declspec.tag_spec.kind, TAG_KIND_ENUM);
     assert_true(d->declspec.tag_spec.has_name);
     assert_string_equal(d->declspec.tag_spec.name, "E04");
@@ -149,7 +149,7 @@ static void enum_expr_values(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_EMPTY);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->declspec.tag_spec.kind, TAG_KIND_ENUM);
     assert_true(d->declspec.tag_spec.has_name);
     assert_string_equal(d->declspec.tag_spec.name, "E05");
@@ -181,7 +181,7 @@ static void enum_trailing_comma(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_EMPTY);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->declspec.tag_spec.kind, TAG_KIND_ENUM);
     assert_true(d->declspec.tag_spec.has_name);
     assert_string_equal(d->declspec.tag_spec.name, "E06");
@@ -240,7 +240,7 @@ static void enum_anonymous(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_EMPTY);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->n, 0);
     assert_int_equal(d->declspec.tag_spec.kind, TAG_KIND_ENUM);
     assert_int_equal(d->declspec.tag_spec.has_name, 0);
@@ -268,7 +268,7 @@ static void enum_typedef(void **state) {
     assert_decl_count(&fx, 2);
 
     first = decl_at(&fx, 0);
-    assert_int_equal(first->kind, DECL_KIND_OBJ);
+    assert_int_equal(first->kind, DECL_KIND_TYPE);
     assert_int_equal(first->n, 1);
     assert_int_equal(first->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(first->declspec.tag_spec.kind, TAG_KIND_ENUM);
@@ -311,7 +311,7 @@ static void enum_mixed_values(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_EMPTY);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->declspec.tag_spec.kind, TAG_KIND_ENUM);
     assert_true(d->declspec.tag_spec.has_name);
     assert_string_equal(d->declspec.tag_spec.name, "E09");
@@ -346,7 +346,7 @@ static void enum_negative_value(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_EMPTY);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->declspec.tag_spec.kind, TAG_KIND_ENUM);
     assert_true(d->declspec.tag_spec.has_name);
     assert_string_equal(d->declspec.tag_spec.name, "E10");

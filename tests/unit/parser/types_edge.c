@@ -20,7 +20,7 @@ static void typedef_function_type(void **state) {
     assert_decl_count(&fx, 1);
     {
         decl_t *d = decl_at(&fx, 0);
-        assert_int_equal(d->kind, DECL_KIND_OBJ);
+        assert_int_equal(d->kind, DECL_KIND_TYPE);
         assert_int_equal((int)d->declspec.storage,
             STORAGE_CLASS_TYPEDEF);
         assert_true(d->n == 1);

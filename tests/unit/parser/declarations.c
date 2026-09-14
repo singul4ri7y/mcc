@@ -22,7 +22,7 @@ static void test_storage_typedef(void **state) {
     assert_decl_count(&fx, 1);
 
     d = decl_at(&fx, 0);
-    assert_int_equal(d->kind, DECL_KIND_OBJ);
+    assert_int_equal(d->kind, DECL_KIND_TYPE);
     assert_int_equal(d->n, 1);
     assert_int_equal(d->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(d->declspec.type_quals, TYPE_QUAL_NONE);
@@ -730,7 +730,7 @@ static void test_typedef_use(void **state) {
     assert_decl_count(&fx, 2);
 
     first = decl_at(&fx, 0);
-    assert_int_equal(first->kind, DECL_KIND_OBJ);
+    assert_int_equal(first->kind, DECL_KIND_TYPE);
     assert_int_equal(first->n, 1);
     assert_int_equal(first->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(first->declspec.types, TYPE_INT);

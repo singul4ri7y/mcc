@@ -6,7 +6,7 @@
  * distinct names, mixed decl/code ordering, chained typedefs, and
  * typedef-name uses carrying their own pointer/array declarators.
  *
- * Parser facts asserted here: typedefs arrive as DECL_KIND_OBJ with
+ * Parser facts asserted here: typedefs arrive as DECL_KIND_TYPE with
  * STORAGE_CLASS_TYPEDEF set; typedef-name uses arrive as DECL_KIND_OBJ with
  * storage NONE, types TYPE_NONE and tdef_name set. Typedef visibility
  * follows the scope stack, so an outer typedef is usable in a nested block.
@@ -31,7 +31,7 @@ static void typedef_basic_use(void **state) {
     assert_decl_count(&fx, 2);
 
     first = decl_at(&fx, 0);
-    assert_int_equal(first->kind, DECL_KIND_OBJ);
+    assert_int_equal(first->kind, DECL_KIND_TYPE);
     assert_int_equal(first->n, 1);
     assert_int_equal(first->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(first->declspec.types, TYPE_INT);
@@ -66,7 +66,7 @@ static void typedef_pointer(void **state) {
     assert_decl_count(&fx, 2);
 
     first = decl_at(&fx, 0);
-    assert_int_equal(first->kind, DECL_KIND_OBJ);
+    assert_int_equal(first->kind, DECL_KIND_TYPE);
     assert_int_equal(first->n, 1);
     assert_int_equal(first->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(first->declspec.types, TYPE_INT);
@@ -103,7 +103,7 @@ static void typedef_array(void **state) {
     assert_decl_count(&fx, 2);
 
     first = decl_at(&fx, 0);
-    assert_int_equal(first->kind, DECL_KIND_OBJ);
+    assert_int_equal(first->kind, DECL_KIND_TYPE);
     assert_int_equal(first->n, 1);
     assert_int_equal(first->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(first->declspec.types, TYPE_INT);
@@ -144,7 +144,7 @@ static void typedef_struct_anon_use(void **state) {
     assert_decl_count(&fx, 2);
 
     first = decl_at(&fx, 0);
-    assert_int_equal(first->kind, DECL_KIND_OBJ);
+    assert_int_equal(first->kind, DECL_KIND_TYPE);
     assert_int_equal(first->n, 1);
     assert_int_equal(first->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(first->declspec.tag_spec.kind, TAG_KIND_STRUCT);
@@ -183,7 +183,7 @@ static void typedef_enum_use(void **state) {
     assert_decl_count(&fx, 2);
 
     first = decl_at(&fx, 0);
-    assert_int_equal(first->kind, DECL_KIND_OBJ);
+    assert_int_equal(first->kind, DECL_KIND_TYPE);
     assert_int_equal(first->n, 1);
     assert_int_equal(first->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(first->declspec.tag_spec.kind, TAG_KIND_ENUM);
@@ -235,7 +235,7 @@ static void typedef_inside_function(void **state) {
     assert_int_equal((int)nblocks, 3);
 
     assert_int_equal(items[0].kind, BLOCK_ITEM_KIND_DECL);
-    assert_int_equal(items[0].as.decl.kind, DECL_KIND_OBJ);
+    assert_int_equal(items[0].as.decl.kind, DECL_KIND_TYPE);
     assert_int_equal(items[0].as.decl.declspec.storage,
         STORAGE_CLASS_TYPEDEF);
     assert_int_equal(items[0].as.decl.declspec.types, TYPE_INT);
@@ -279,7 +279,7 @@ static void typedef_visible_in_nested_scope(void **state) {
     assert_decl_count(&fx, 2);
 
     tdef = decl_at(&fx, 0);
-    assert_int_equal(tdef->kind, DECL_KIND_OBJ);
+    assert_int_equal(tdef->kind, DECL_KIND_TYPE);
     assert_int_equal(tdef->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(tdef->declspec.types, TYPE_INT);
     assert_string_equal(
@@ -348,7 +348,7 @@ static void typedef_sequential_scopes(void **state) {
     fi = ptest_block_items(first, &nfirst);
     assert_int_equal((int)nfirst, 2);
     assert_int_equal(fi[0].kind, BLOCK_ITEM_KIND_DECL);
-    assert_int_equal(fi[0].as.decl.kind, DECL_KIND_OBJ);
+    assert_int_equal(fi[0].as.decl.kind, DECL_KIND_TYPE);
     assert_int_equal(fi[0].as.decl.declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(fi[0].as.decl.declspec.types, TYPE_INT);
     assert_string_equal(
@@ -370,7 +370,7 @@ static void typedef_sequential_scopes(void **state) {
     si = ptest_block_items(second, &nsecond);
     assert_int_equal((int)nsecond, 2);
     assert_int_equal(si[0].kind, BLOCK_ITEM_KIND_DECL);
-    assert_int_equal(si[0].as.decl.kind, DECL_KIND_OBJ);
+    assert_int_equal(si[0].as.decl.kind, DECL_KIND_TYPE);
     assert_int_equal(si[0].as.decl.declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(si[0].as.decl.declspec.types, TYPE_FLOAT);
     assert_string_equal(
@@ -426,7 +426,7 @@ static void typedef_mixed_decl_code(void **state) {
     assert_non_null(items[0].as.decl.as.init_decls[0].init.as.expr);
 
     assert_int_equal(items[1].kind, BLOCK_ITEM_KIND_DECL);
-    assert_int_equal(items[1].as.decl.kind, DECL_KIND_OBJ);
+    assert_int_equal(items[1].as.decl.kind, DECL_KIND_TYPE);
     assert_int_equal(items[1].as.decl.declspec.storage,
         STORAGE_CLASS_TYPEDEF);
     assert_int_equal(items[1].as.decl.declspec.types, TYPE_INT);
@@ -471,7 +471,7 @@ static void typedef_multiple_in_one_tu(void **state) {
     assert_decl_count(&fx, 4);
 
     d0 = decl_at(&fx, 0);
-    assert_int_equal(d0->kind, DECL_KIND_OBJ);
+    assert_int_equal(d0->kind, DECL_KIND_TYPE);
     assert_int_equal(d0->n, 1);
     assert_int_equal(d0->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(d0->declspec.types, TYPE_INT);
@@ -479,7 +479,7 @@ static void typedef_multiple_in_one_tu(void **state) {
         ptest_declarator_name(d0->as.init_decls[0].declarator), "T07");
 
     d1 = decl_at(&fx, 1);
-    assert_int_equal(d1->kind, DECL_KIND_OBJ);
+    assert_int_equal(d1->kind, DECL_KIND_TYPE);
     assert_int_equal(d1->n, 1);
     assert_int_equal(d1->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(d1->declspec.types, TYPE_FLOAT);
@@ -521,7 +521,7 @@ static void typedef_chained(void **state) {
     assert_decl_count(&fx, 3);
 
     d0 = decl_at(&fx, 0);
-    assert_int_equal(d0->kind, DECL_KIND_OBJ);
+    assert_int_equal(d0->kind, DECL_KIND_TYPE);
     assert_int_equal(d0->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(d0->declspec.types, TYPE_INT);
     assert_null((void *)d0->declspec.tdef_name);
@@ -529,7 +529,7 @@ static void typedef_chained(void **state) {
         ptest_declarator_name(d0->as.init_decls[0].declarator), "T09");
 
     d1 = decl_at(&fx, 1);
-    assert_int_equal(d1->kind, DECL_KIND_OBJ);
+    assert_int_equal(d1->kind, DECL_KIND_TYPE);
     assert_int_equal(d1->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(d1->declspec.types, TYPE_NONE);
     assert_non_null((void *)d1->declspec.tdef_name);
@@ -561,7 +561,7 @@ static void typedef_pointer_use(void **state) {
     assert_decl_count(&fx, 2);
 
     first = decl_at(&fx, 0);
-    assert_int_equal(first->kind, DECL_KIND_OBJ);
+    assert_int_equal(first->kind, DECL_KIND_TYPE);
     assert_int_equal(first->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(first->declspec.types, TYPE_INT);
     assert_string_equal(
@@ -594,7 +594,7 @@ static void typedef_array_use(void **state) {
     assert_decl_count(&fx, 2);
 
     first = decl_at(&fx, 0);
-    assert_int_equal(first->kind, DECL_KIND_OBJ);
+    assert_int_equal(first->kind, DECL_KIND_TYPE);
     assert_int_equal(first->declspec.storage, STORAGE_CLASS_TYPEDEF);
     assert_int_equal(first->declspec.types, TYPE_INT);
     assert_string_equal(
