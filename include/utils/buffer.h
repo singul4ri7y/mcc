@@ -59,12 +59,12 @@ typedef struct buffer {
     arena_t *arena;              /* When using arena allocation. */
     size_t capacity;             /* How many elements were allocated? */
     size_t count;                /* Element count in the buffer */
-    int n;                       /* Size of a single element */
+    uint32_t n;                  /* Size of a single element */
 } buffer_t;
 
 
 /* Initializes buffer structure. */
-status_t buffer_create(buffer_t *restrict buff, int n);
+status_t buffer_create(buffer_t *restrict buff, uint32_t n);
 
 /* Pushes a single element to the buffer. */
 status_t buffer_add(buffer_t *restrict buff, const void *data);
