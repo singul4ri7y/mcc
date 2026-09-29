@@ -3,11 +3,24 @@ project(MCC VERSION 0.1.0 LANGUAGES C)
 
 # For compiling perfect O(1) keyword lookup table for lexer
 find_program(GPERF gperf REQUIRED)
+# For submodule update
+find_package(Git REQUIRED)
 
 # Set C standard
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS ON)
+
+# Update git submodules
+execute_process(
+    COMMAND ${GIT_EXECUTABLE} submodule update --init --recursive
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    RESULT_VARIABLE GIT_SUBMODULE_RESULT
+)
+
+if(NOT GIT_SUBMODULE_RESULT EQUAL 0)
+    message(FATAL_ERROR "Failed to update Git submodules")
+endif()
 
 # Build type
 if(NOT CMAKE_BUILD_TYPE)
@@ -29,16 +42,10 @@ if(MSVC)
     # C99 features in MSVC is a hit or miss.
     set(CMAKE_C_STANDARD 11)
 
-    # Haswell uArch for MSVC
-    if(NOT ARCH)
-        set(ARCH AVX2 CACHE STRING "Microarchitecture type for MSVC")
-    endif()
-
-    add_compile_options(/Wall /favor:AMD64 /arch:${ARCH}
-        /Zc:preprocessor)
+    add_compile_options(/Wall /favor:AMD64 /Zc:preprocessor)
 else()
-    add_compile_options(-pedantic -mavx2 -Wall -Wextra
-        -Wformat-security -Wundef -Wuninitialized -Wunused
+    add_compile_options(-pedantic -Wall -Wextra -Wformat-security
+        -Wundef -Wuninitialized -Wunused
         -fmacro-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=)
 endif()
 
@@ -51,6 +58,30 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     message(STATUS "Using MCC platform: win")
 else()
     message(FATAL_ERROR "Unsupported platform: ${CMAKE_SYSTEM_NAME}")
+endif()
+
+# CPU SIMD
+if(USE_AVX2)
+    if(MSVC)
+        add_compile_options(/arch:AVX2)
+    else()
+        add_compile_options(-mavx2)
+    endif()
+
+    message(STATUS "Using CPU SIMD (x86_64): AVX2")
+elseif(USE_SSE2)
+    if(MSVC)
+        add_compile_options(/arch:SSE2)
+    else()
+        add_compile_options(-msse2)
+    endif()
+
+    message(STATUS "Using CPU SIMD (x86_64): SSE2")
+elseif(USE_SSE4_1)
+    add_compile_options(-msse41)
+    message(STATUS "Using CPU SIMD (x86_64): SSE4.1")
+else()
+    message(STATUS "No CPU SIMD enabled")
 endif()
 
 ## ADD PLATFORM SPECIFIC CODE IF NEED BE.

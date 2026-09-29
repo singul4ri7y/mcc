@@ -761,7 +761,7 @@ static void render_tag_spec(
     if(tag->complete) {
         render_property(depth, "!TagSpec");
         putc('\n', stdout);
-    } else fputs("!TagSpec [type/opaque]", stdout);
+    } else fputs("!TagSpec [type/opaque]\n", stdout);
 
     render_span(spans, tag->span, depth + 1);
 
@@ -838,9 +838,9 @@ static void render_decl_spec(
     render_property(depth, "!DeclSpec");
     putc('\n', stdout);
     render_span(spans, spec->span, depth + 1);
+    putc('\n', stdout);
 
     if(spec->tag_spec.kind != TAG_KIND_NONE) {
-        putc('\n', stdout);
         if(!spec->tag_spec.complete) {
             render_property(depth + 1, "tag: ");
         }
@@ -851,7 +851,6 @@ static void render_decl_spec(
 
     bool first = true;
     if(spec->storage != STORAGE_CLASS_NONE) {
-        putc('\n', stdout);
         render_property(depth + 1, "storage class: ");
         RENDER_FLAG(spec->storage, STORAGE_CLASS_TYPEDEF,  "typedef");
         RENDER_FLAG(spec->storage, STORAGE_CLASS_STATIC,   "static");
@@ -946,6 +945,50 @@ end:
     return;
 }
 
+static void render_params(
+    const parameter_t *restrict params,
+    size_t nparams,
+    int depth,
+    buffer_t *restrict spans
+) {
+    if(nparams == 0 || params == NULL) goto end;
+
+    render_property(depth, "params:");
+    putc('\n', stdout);
+
+    for(size_t i = 0; i < nparams; i++) {
+        const parameter_t *p = params + i;
+
+        render_indent(depth + 1);
+        printf("[%d]: !Param", (int) i);
+        if(p->name) printf(" '%s'\n", p->name);
+        else fputs(" [abstract]\n", stdout);
+
+        render_span(spans, p->span, depth + 2);
+
+        if(p->kind == PARAM_KIND_VARIADIC) {
+            putc('\n', stdout);
+            render_property(depth + 2, "VARIADIC (...)\n");
+            continue;
+        }
+
+        if(p->kind == PARAM_KIND_KR_IDENT) {
+            if(i + 1 < nparams) putc('\n', stdout);
+            continue;
+        }
+
+        putc('\n', stdout);
+        render_decl_spec(&p->decl_spec, depth + 2, spans);
+        putc('\n', stdout);
+        render_declarator(p->declarator, depth + 2, spans);
+
+        if(i + 1 < nparams) putc('\n', stdout);
+    }
+
+end:
+    return;
+}
+
 static void render_direct_declarator(
     const direct_declarator_t *restrict dd,
     int depth,
@@ -1012,6 +1055,36 @@ static void render_direct_declarator(
         break;
     }
 
+    case DD_KIND_FUNC: {
+        fputs("function\n", stdout);
+
+        render_property(depth + 2, "K&R: %s",
+            dd->as.func.is_kr ? "true" : "false");
+        putc('\n', stdout);
+
+        render_property(depth + 2, "variadic: %s",
+            dd->as.func.is_variadic ? "true" : "false");
+        putc('\n', stdout);
+
+        render_property(depth + 2, "nparams: %lu",
+            (unsigned long) dd->as.func.nparams);
+        putc('\n', stdout);
+
+        const parameter_t *params =
+            (const parameter_t *) dd->as.func.params;
+
+        if(dd->as.func.nparams > 0 && params) {
+            putc('\n', stdout);
+            render_params(
+                params,
+                (size_t) dd->as.func.nparams,
+                depth + 2,
+                spans
+            );
+        }
+        break;
+    }
+
     default:
         fputs("unknown\n", stdout);
         break;
@@ -1071,42 +1144,13 @@ static void render_func_decl(
         render_ptr(d->as.func.declarator->ptr, 1, spans);
     }
 
-    const parameter_t *params = d->as.func.declarator->dd->as.func.params;
+    const parameter_t *params = (const parameter_t *)
+        d->as.func.declarator->dd->as.func.params;
     const size_t nparams = (size_t) d->as.func.declarator->dd->as.func.nparams;
 
     if(nparams != 0) {
         putc('\n', stdout);
-        render_property(1, "params:");
-        putc('\n', stdout);
-    }
-
-    for(size_t i = 0; i < nparams; i++) {
-        const parameter_t *p = params + i;
-
-        render_indent(2);
-        printf("[%d]: !Param", (int) i);
-        if(p->name) printf(" '%s'\n", p->name);
-        else fputs(" [abstract]\n", stdout);
-
-        render_span(spans, p->span, 3);
-
-        if(p->kind == PARAM_KIND_VARIADIC) {
-            putc('\n', stdout);
-            render_property(3, "VARIADIC (...)\n");
-            continue;
-        }
-
-        if(p->kind == PARAM_KIND_KR_IDENT) {
-            if(i + 1 < nparams) putc('\n', stdout);
-            continue;
-        }
-
-        putc('\n', stdout);
-        render_decl_spec(&p->decl_spec, 3, spans);
-        putc('\n', stdout);
-        render_declarator(p->declarator, 3, spans);
-
-        if(i + 1 < (size_t) nparams) putc('\n', stdout);
+        render_params(params, nparams, 1, spans);
     }
 
     if(d->as.func.declarator->dd->as.func.is_kr && d->n != 0) {
@@ -1114,23 +1158,7 @@ static void render_func_decl(
         render_property(1, "old_style_decl:");
         putc('\n', stdout);
 
-        for(size_t i = 0; i < (size_t) d->n; i++) {
-            const parameter_t *p = d->as.func.old_style_decl + i;
-
-            render_indent(2);
-            printf("[%d]: !Param", (int) i);
-            if(p->name) printf(" '%s'\n", p->name);
-            else fputs(" [abstract]\n", stdout);
-
-            render_span(spans, p->span, 3);
-
-            putc('\n', stdout);
-            render_decl_spec(&p->decl_spec, 3, spans);
-            putc('\n', stdout);
-            render_declarator(p->declarator, 3, spans);
-
-            if(i + 1 < (size_t) d->n) putc('\n', stdout);
-        }
+        render_params(d->as.func.old_style_decl, (size_t) d->n, 1, spans);
     }
 
     putc('\n', stdout);

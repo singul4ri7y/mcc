@@ -1,0 +1,6 @@
+[submodule "include/utils/vendor/xxhash"]
+	path = include/utils/vendor/xxhash
+	url = https://github.com/cyan4973/xxhash
+[submodule "include/utils/vendor/rapidhash"]
+	path = include/utils/vendor/rapidhash
+	url = https://github.com/Nicoshev/rapidhash

@@ -7,6 +7,7 @@
 #include "quote.h"
 #include "utils/buffer.h"
 
+
 #define UTF8_DIAMOND    "\xE2\x97\x88"
 #define UTF8_BULLET     "\xE2\x80\xA2"
 #define UTF8_HLINE      "\xE2\x94\x80"
@@ -16,6 +17,10 @@
 #define UTF8_LARROW     "\xE2\x9F\xB8"
 #define UTF8_EMDASH     "\xE2\x80\x94"
 #define UTF8_UPARROW    "\xE2\x86\x91"
+
+
+/* Empty span, automatically zeroed out. */
+static const span_t no_span;
 
 
 /* Sorts and merges two array of diagnostic indicies. */
@@ -36,8 +41,10 @@ static void merge(
     int i = 0, j = 0, k = left;
     /* Merge and sort. */
     while(i < nL && j < nR) {
-        const span_t *const lhs_span = &spans[(report + L[i])->span];
-        const span_t *const rhs_span = &spans[(report + R[j])->span];
+        int span = (report + L[i])->span;
+        const span_t *const lhs_span = span < 0 ? &no_span : &spans[span];
+        span = (report + R[j])->span;
+        const span_t *const rhs_span = span < 0 ? &no_span : &spans[span];
 
         /* Always prioritize LHS to mintain sorting stability. */
         if(lhs_span->start.row == rhs_span->start.row) {

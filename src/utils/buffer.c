@@ -22,7 +22,7 @@ static inline void *buffer_realloc(buffer_t *restrict buff, size_t total) {
         realloc(buff->data, total);
 }
 
-/* Grow buffer's capacity. */
+/* Grow buffer capacity. */
 static inline status_t buffer_grow(buffer_t *restrict buff) {
     status_t res = STATUS_OK;
     size_t capacity = GROW_CAPACITY(buff->capacity);
@@ -44,10 +44,10 @@ end:
 
 
 /* Initializes buffer structure. */
-status_t buffer_create(buffer_t *restrict buff, int n) {
+status_t buffer_create(buffer_t *restrict buff, uint32_t n) {
     status_t res = STATUS_OK;
     NOARG(buff, res, out);
-    if(n <= 0) { res = STATUS_INVARG; goto out; }
+    if(n == 0) { res = STATUS_INVARG; goto out; }
 
     memset(buff, 0, sizeof(*buff));
     /* Initial allocation. */
