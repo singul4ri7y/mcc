@@ -506,12 +506,12 @@ static void hashout(
 /* Create a hash map. */
 status_t map_create(
     map_t *restrict map,
-    initial_hash_fn initial_hasher, equality_fn equality_fn,
+    initial_hash_fn initial_hasher, equality_fn eq,
     uint32_t key_n, uint32_t value_n, uint32_t kicks,
     bool is_str_key
 ) {
     status_t res = STATUS_OK;
-    if(map == NULL || equality_fn == NULL) {
+    if(map == NULL || eq == NULL) {
         res = STATUS_NOARG;
         goto end;
     }
@@ -529,7 +529,7 @@ status_t map_create(
     memset(map, 0, sizeof(*map));
     /* Functions. */
     map->hasher = initial_hasher;
-    map->eq = equality_fn;
+    map->eq = eq;
     /* Key-value sizes. */
     map->key_n = (is_str_key && key_n < sizeof(void *)) ? sizeof(void *) :
         key_n;
@@ -613,12 +613,13 @@ status_t map_set(
 
     void *suppliment = NULL;
     if(map->is_str_key) {
-        suppliment = strndup(key, size);
+        suppliment = malloc((size + 1) * sizeof(char));
         if(suppliment == NULL) {
             res = STATUS_NOMEM;
             goto end;
         }
 
+        memcpy(suppliment, key, size * sizeof(char));
         key = &suppliment;
     }
 
