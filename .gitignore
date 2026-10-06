@@ -56,6 +56,14 @@ dkms.conf
 
 # build directory
 build/
+build-cov/
+
+# LLVM source-based coverage artifacts
+*.profraw
+*.profdata
+lcov.info
+coverage.json
+codecov.json
 
 # VS Code
 .vscode

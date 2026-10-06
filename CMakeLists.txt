@@ -86,6 +86,27 @@ endif()
 
 ## ADD PLATFORM SPECIFIC CODE IF NEED BE.
 
+# LLVM source-based code coverage (Clang only).
+# Usage: cmake -DCMAKE_C_COMPILER=clang -DENABLE_COVERAGE=ON -DUNIT_TESTING=ON
+# Run tests with LLVM_PROFILE_FILE=<dir>/%p-%m.profraw, then merge with
+#   llvm-profdata merge -sparse <dir>/*.profraw -o coverage.profdata
+# and report with llvm-cov (see .github/workflows/coverage.yml).
+# NOTE: keywords.c.inc (gperf output under <build>/custom_includes/) is
+# excluded at report time via llvm-cov --ignore-filename-regex, not here.
+option(ENABLE_COVERAGE "Enable LLVM source-based code coverage (requires Clang)" OFF)
+
+if(ENABLE_COVERAGE)
+    if(MSVC)
+        message(FATAL_ERROR "ENABLE_COVERAGE is only supported with Clang on Linux")
+    endif()
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "ENABLE_COVERAGE requires Clang (got ${CMAKE_C_COMPILER_ID}); configure with -DCMAKE_C_COMPILER=clang")
+    endif()
+    message(STATUS "Enabling LLVM source-based code coverage")
+    add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
+    add_link_options(-fprofile-instr-generate -fcoverage-mapping)
+endif()
+
 # Source files (recursive)
 file(GLOB_RECURSE SOURCE_FILES CONFIGURE_DEPENDS "src/*.c")
 
@@ -116,6 +137,10 @@ if(build_type STREQUAL "debug")
     if(MSVC)
         target_compile_options(mcc PRIVATE /Od /Zi /RTC1 /MDd
             /fsanitize=address)
+    elseif(ENABLE_COVERAGE)
+        # Coverage build: no sanitizers (keep -O0 -g for 1:1 line mapping).
+        # Instrumentation comes from the global ENABLE_COVERAGE flags above.
+        target_compile_options(mcc PRIVATE -g -O0 -fno-omit-frame-pointer)
     else()
         target_compile_options(mcc PRIVATE -g -O0 -fsanitize=address
             -fsanitize=leak -fno-omit-frame-pointer)
@@ -171,11 +196,16 @@ function(add_mcc_test TEST_FILE TEST_OUTPUT_DIR TEST_SOURCE_FILES)
         "${TEST_OUTPUT_DIR}")
 
     # Enable address sanitizer and silent unused parameter error
+    # (sanitizers are skipped for coverage builds: ASan slows the
+    # instrumented run and interferes with forked regression tests).
     if(MSVC)
         # Remove complaints about "unused parameter `void **state`" with
         # `/wd4100` flag
         target_compile_options(${TEST_NAME} PRIVATE /fsanitize=address /wd4100)
         target_link_options(${TEST_NAME} PRIVATE /fsanitize=address)
+    elseif(ENABLE_COVERAGE)
+        target_compile_options(${TEST_NAME} PRIVATE
+            -fno-omit-frame-pointer -Wno-unused-parameter)
     else()
         target_compile_options(${TEST_NAME} PRIVATE -fsanitize=address
             -fsanitize=leak -fno-omit-frame-pointer -Wno-unused-parameter)
