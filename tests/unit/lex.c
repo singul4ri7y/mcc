@@ -2,7 +2,6 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdlib.h>
-#include <setjmp.h>
 #include <stdint.h>
 #include <string.h>
 #include <cmocka.h>
