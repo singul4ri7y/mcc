@@ -1,0 +1,194 @@
+# Code coverage with LLVM/Clang source-based instrumentation.
+# Informational only: nothing here fails the job on low coverage.
+# No ccache/sccache in this job (coverage flags would cold-miss anyway).
+
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'docs-site/**'
+      - '.github/FUNDING.yml'
+      - 'CITATION.cff'
+      - 'LICENSE'
+      - '.clang-format'
+      - '.clang-tidy'
+      - '.gitignore'
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'docs-site/**'
+      - '.github/FUNDING.yml'
+      - 'CITATION.cff'
+      - 'LICENSE'
+      - '.clang-format'
+      - '.clang-tidy'
+      - '.gitignore'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  BUILD_TYPE: Debug
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Explicitly empty: no ccache/sccache in the coverage job.
+  CMAKE_C_COMPILER_LAUNCHER: ''
+  CMAKE_CXX_COMPILER_LAUNCHER: ''
+  # Skipped in every llvm-cov invocation: generated code, test drivers,
+  # third-party submodule headers, system headers.
+  COV_IGNORE_REGEX: '.*custom_includes/.*|.*keywords\.c\.inc|.*/tests/.*|^tests/.*|.*/vendor/.*|/usr/.*'
+
+jobs:
+  coverage:
+    name: Coverage (Clang llvm-cov)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: coverage-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libcmocka0 libcmocka-dev gperf clang llvm
+
+      - name: Check Clang/LLVM version match
+        run: |
+          clang --version
+          llvm-profdata --version
+          llvm-cov --version
+          CLANG_MAJOR=$(clang --version | sed -n 's/.*version \([0-9]*\)\..*/\1/p')
+          PROFDATA_MAJOR=$(llvm-profdata --version | sed -n 's/.*version \([0-9]*\)\..*/\1/p')
+          COV_MAJOR=$(llvm-cov --version | sed -n 's/.*version \([0-9]*\)\..*/\1/p')
+          echo "clang=$CLANG_MAJOR profdata=$PROFDATA_MAJOR cov=$COV_MAJOR"
+          if [ "$CLANG_MAJOR" != "$PROFDATA_MAJOR" ] || [ "$CLANG_MAJOR" != "$COV_MAJOR" ]; then
+            echo "::error::clang/llvm-profdata/llvm-cov major versions must match"
+            exit 1
+          fi
+
+      - name: Configure CMake (coverage)
+        run: >
+          cmake -B ${{ github.workspace }}/build-cov -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+          -DCMAKE_C_COMPILER=clang
+          -DCMAKE_C_COMPILER_LAUNCHER=
+          -DENABLE_COVERAGE=ON
+          -DUNIT_TESTING=ON
+
+      - name: Build (coverage)
+        run: cmake --build ${{ github.workspace }}/build-cov --parallel 2
+
+      - name: Run tests (generate .profraw)
+        env:
+          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-cov/profiles/%p-%m.profraw
+          MCC_CORPUS_DIR: ${{ github.workspace }}/tests/parser_corpus
+        run: |
+          mkdir -p "${{ github.workspace }}/build-cov/profiles"
+          # Failing binaries still flush .profraw, so preserve ctest's status
+          # for the step result while letting downstream steps run.
+          set +e
+          ctest --test-dir "${{ github.workspace }}/build-cov" -j 4 --output-on-failure
+          CTEST_STATUS=$?
+          set -e
+          echo "ctest exit code: $CTEST_STATUS"
+          echo "--- profraw files ---"
+          ls -lh "${{ github.workspace }}/build-cov/profiles"
+          COUNT=$(ls "${{ github.workspace }}/build-cov/profiles"/*.profraw 2>/dev/null | wc -l)
+          echo "profraw count: $COUNT"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::no .profraw files generated; check LLVM_PROFILE_FILE / ENABLE_COVERAGE"
+            exit 1
+          fi
+          exit $CTEST_STATUS
+
+      # Runs on a red suite too: failing binaries still flush .profraw.
+      - name: Merge profiles
+        if: success() || failure()
+        run: |
+          llvm-profdata merge -sparse \
+            "${{ github.workspace }}/build-cov/profiles"/*.profraw \
+            -o "${{ github.workspace }}/build-cov/coverage.profdata"
+          ls -lh "${{ github.workspace }}/build-cov/coverage.profdata"
+
+      - name: Coverage summary (Actions log)
+        if: success() || failure()
+        run: |
+          cd "${{ github.workspace }}"
+          # Each unit test links all of src/ except main.c; mcc itself would
+          # add no library signal, so only test binaries are used here.
+          mapfile -t BINS < <(find build-cov/tests/unit -type f -executable | sort)
+          echo "test binaries: ${#BINS[@]}"
+          printf '%s\n' "${BINS[@]}"
+          FIRST="${BINS[0]}"
+          OBJECT_ARGS=()
+          for b in "${BINS[@]:1}"; do OBJECT_ARGS+=("-object=$b"); done
+          llvm-cov report \
+            "$FIRST" "${OBJECT_ARGS[@]}" \
+            -instr-profile=build-cov/coverage.profdata \
+            --ignore-filename-regex="$COV_IGNORE_REGEX" | tee build-cov/coverage-summary.txt
+          # Informational gate: never fail the job on low coverage.
+          exit 0
+
+      - name: Export lcov.info (for Codecov)
+        if: success() || failure()
+        run: |
+          cd "${{ github.workspace }}"
+          mapfile -t BINS < <(find build-cov/tests/unit -type f -executable | sort)
+          FIRST="${BINS[0]}"
+          OBJECT_ARGS=()
+          for b in "${BINS[@]:1}"; do OBJECT_ARGS+=("-object=$b"); done
+          llvm-cov export \
+            "$FIRST" "${OBJECT_ARGS[@]}" \
+            -instr-profile=build-cov/coverage.profdata \
+            -format=lcov \
+            --ignore-filename-regex="$COV_IGNORE_REGEX" > build-cov/lcov.info
+          echo "--- lcov.info head ---"
+          head -n 20 build-cov/lcov.info
+          echo "SF count: $(grep -c '^SF:' build-cov/lcov.info)"
+
+      - name: HTML report
+        if: success() || failure()
+        run: |
+          cd "${{ github.workspace }}"
+          mapfile -t BINS < <(find build-cov/tests/unit -type f -executable | sort)
+          FIRST="${BINS[0]}"
+          OBJECT_ARGS=()
+          for b in "${BINS[@]:1}"; do OBJECT_ARGS+=("-object=$b"); done
+          llvm-cov show \
+            "$FIRST" "${OBJECT_ARGS[@]}" \
+            -instr-profile=build-cov/coverage.profdata \
+            -format=html -output-dir=build-cov/html \
+            -show-line-counts-or-regions -show-expansions -show-branches=count \
+            --ignore-filename-regex="$COV_IGNORE_REGEX"
+          echo "index: build-cov/html/index.html"
+
+      - name: Upload HTML report
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-html
+          path: |
+            ${{ github.workspace }}/build-cov/html
+            ${{ github.workspace }}/build-cov/coverage-summary.txt
+            ${{ github.workspace }}/build-cov/lcov.info
+
+      - name: Upload coverage to Codecov
+        if: success() || failure()
+        uses: codecov/codecov-action@v5
+        with:
+          files: ${{ github.workspace }}/build-cov/lcov.info
+          flags: clang-llvm
+          fail_ci_if_error: false
+          verbose: true
+          use_oidc: true
+          token: ${{ secrets.CODECOV_TOKEN }}
