@@ -1377,6 +1377,13 @@ static void parse_initializer(
     init->as.items = buffer_retrieve(&items, &count);
     init->nitems = (unsigned int) count;
 
+    // TODO: Add C23 support here (later).
+    if(p->std != STD_MC27) {
+        parser_diag(p, DIAG_ERR, init->span,
+            "empty initializer is strict MC27 and C23 feature",
+            "use emtpy intializer e.g. { 0 } instead if intended");
+    }
+
 end:
     return;
 }
@@ -2849,7 +2856,7 @@ comma:
     bool rparen = check(p, TOKEN_RPAREN);
 
     if(comma && rparen) {
-        parser_diag_tk(p, DIAG_WARN, prev(p),
+        parser_diag_tk(p, p->std == STD_MC27 ? DIAG_WARN : DIAG_ERR, prev(p),
             "extra ',' at the end of parameter declaration",
             "remove ',' or add another parameter");
     }
@@ -3122,12 +3129,6 @@ static void parse_struct_or_union_spec(
                 }
             }
 
-            /* For diagnostic purposes, store span location of where the
-               declarator is missing. */
-            int no_declarator_span = field.declarator == NULL ?
-                span_from(p, peek(p)) :
-                -1;
-
             bool colon = match(p, TOKEN_COLON);
             /* Override "expected expression" error from
                parse_constant_expression() call. */
@@ -3144,22 +3145,10 @@ static void parse_struct_or_union_spec(
                 }
             }
 
-            /* Struct/Union members must have non-abstract declarators. */
-            if(field.declarator == NULL || field.declarator->dd == NULL) {
-                parser_diag(p, DIAG_ERR, field.span,
-                    "%s member declaration should not be abstract",
-                    "add a direct declarator here", kind);
-                parser_diag_followup(p, DIAG_HELP, no_declarator_span,
-                    "insert an identifier or '(' followed by a declarator",
-                    "e.g. 'foo' or '(*bar)'");
-            }
-            /* Ignore member if there is no declarator. */
-            else {
-                stat = buffer_add(&items, &field);
-                if(!STATUS_ISOK(stat)) {
-                    parser_fatal_error("failed to push %s field item to buffer",
-                        kind);
-                }
+            stat = buffer_add(&items, &field);
+            if(!STATUS_ISOK(stat)) {
+                parser_fatal_error("failed to push %s field item to buffer",
+                    kind);
             }
 
             bool comma = match(p, TOKEN_COMMA);
@@ -3420,7 +3409,7 @@ static pointer_t *parse_pointer(parser_t *restrict p) {
             kind = TK(p, peek(p));
         }
 
-        if(tail) tail->next = ptr;
+        if(tail) { tail->next = ptr; tail = ptr; }
         /* Initialize linked list. */
         else { head = ptr, tail = ptr; }
     }
@@ -4862,7 +4851,9 @@ status_t parser_reload(
     }
 
     /* Now scan all the possible tokens. */
-    res = lex_scan_tokens(&lex, &tk_kind_buff, &tk_rest_buff);
+    bool error_token_encountered = false;
+    res = lex_scan_tokens(&lex, &tk_kind_buff, &tk_rest_buff,
+        &error_token_encountered);
     if(!STATUS_ISOK(res)) {
         /* Cleaup. */
         buffer_release(&tk_kind_buff);
@@ -4870,6 +4861,9 @@ status_t parser_reload(
 
         parser_fatal_error("could not scan tokens from lexical analyzer");
     }
+
+    /* If we encountered error token, we should have a parse error. */
+    p->had_error = error_token_encountered;
 
     /* Extract buffers and store raw pointers, as a lot of buffers are freeze
        at this point. */

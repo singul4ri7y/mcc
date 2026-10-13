@@ -8,6 +8,7 @@
 #include "mcc.h"
 #include "utils/buffer.h"
 
+
 /* Return 0 -> reconnaissance argument, exit the compiler.
    Return -<something> -> Some error happened, exit the compiler.
    Return +<something> -> All ok. */

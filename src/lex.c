@@ -508,7 +508,8 @@ end:
 /* Scan all the possible tokens and store them in the provided buffers. */
 status_t lex_scan_tokens(
     lex_t *restrict lx,
-    buffer_t *restrict kind_buff, buffer_t *restrict rest_buff
+    buffer_t *restrict kind_buff, buffer_t *restrict rest_buff,
+    bool *restrict error_encountered
 ) {
     status_t res = STATUS_OK;
 
@@ -518,8 +519,12 @@ status_t lex_scan_tokens(
         token = lex_scan_token(lx);
         tk_t kind = token.kind;
         /* Ignore error tokens, as they are already reported in diagnostics. */
-        if(kind == TOKEN_ERROR)
+        if(kind == TOKEN_ERROR) {
+            if(error_encountered != NULL)
+                *error_encountered = true;
+
             continue;
+        }
 
         token_rest_t rest = { 0 };
         rest.start = (const char *) (uint64_t) token.start;

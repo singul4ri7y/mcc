@@ -992,7 +992,7 @@ static void test_scan_tokens_empty(void **state) {
     buffer_t kinds, rest;
     BUFFER_CREATE(&kinds, tk_t);
     BUFFER_CREATE(&rest, token_rest_t);
-    int ret = lex_scan_tokens(&lx, &kinds, &rest);
+    int ret = lex_scan_tokens(&lx, &kinds, &rest, NULL);
     assert_int_equal(ret, STATUS_OK);
     assert_int_equal(kinds.count, 1);  /* just TOKEN_EOF */
 
@@ -1010,7 +1010,7 @@ static void test_scan_tokens_simple(void **state) {
     buffer_t kinds, rest;
     BUFFER_CREATE(&kinds, tk_t);
     BUFFER_CREATE(&rest, token_rest_t);
-    int ret = lex_scan_tokens(&lx, &kinds, &rest);
+    int ret = lex_scan_tokens(&lx, &kinds, &rest, NULL);
     assert_int_equal(ret, STATUS_OK);
 
     tk_t expected[] = {
@@ -1032,11 +1032,13 @@ static void test_scan_tokens_with_errors(void **state) {
     mk_lex(&lx, "int @ x");
 
     buffer_t kinds, rest;
+    bool error_token_encountered = false;
     BUFFER_CREATE(&kinds, tk_t);
     BUFFER_CREATE(&rest, token_rest_t);
-    int ret = lex_scan_tokens(&lx, &kinds, &rest);
+    int ret = lex_scan_tokens(&lx, &kinds, &rest, &error_token_encountered);
     assert_int_equal(ret, STATUS_OK);
     assert_int_equal(kinds.count, 3);  /* INT, ERROR(errors are caught separately), IDENT, EOF */
+    assert_int_equal(error_token_encountered, true);
 
     tk_t *tok = (tk_t *)kinds.data;
     assert_int_equal(tok[0], TOKEN_INT);
@@ -1052,12 +1054,15 @@ static void test_scan_tokens_unterminated_string(void **state) {
     mk_lex(&lx, "\"oops");
 
     buffer_t kinds, rest;
+    bool error_encountered = false;
     BUFFER_CREATE(&kinds, tk_t);
     BUFFER_CREATE(&rest, token_rest_t);
-    int ret = lex_scan_tokens(&lx, &kinds, &rest);
+    int ret = lex_scan_tokens(&lx, &kinds, &rest, &error_encountered);
     assert_int_equal(ret, STATUS_OK);
     /* ERROR token for unterminated string, then EOF. */
     assert_int_equal(kinds.count, 1);
+    /* Unterminated string should be reported with an error token. */
+    assert_int_equal(error_encountered, true);
 
     tk_t *tok = (tk_t *)kinds.data;
     assert_int_equal(tok[0], TOKEN_EOF);

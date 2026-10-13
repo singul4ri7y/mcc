@@ -87,6 +87,12 @@ static inline uint8_t fingerprint(map_hash_t hash) {
     while(fprint == 0x7F && --shift)
         fprint = (hash >> shift) & 0x7F;
 
+    /* If the fingerprint still ends up 0xFF, we have a serious problem because
+       it denotes empty slot in a bucket. Instead set it to 0x00, which is
+       better tradeoff. */
+    if(fprint == 0xFF)
+        fprint = 0x00;
+
     return fprint;
 }
 
