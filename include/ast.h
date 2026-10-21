@@ -24,14 +24,6 @@ typedef struct expr expr_t;
 
 /* ---- NODE & DECLARATIONS ---- */
 
-/* AST node kind. */
-typedef enum node_kind {
-    NODE_KIND_NONE,  /* invalid */
-    NODE_KIND_EXPR,  /* expressions */
-    NODE_KIND_STMT,  /* statements */
-    NODE_KIND_DECL   /* declarations */
-} node_kind_t;
-
 typedef enum initializer_kind {
     INIT_KIND_NONE,
     INIT_KIND_LIST,
@@ -244,10 +236,9 @@ typedef enum decl_kind {
 
 /* Represents a single declaration. */
 typedef struct decl {
-    uint64_t node_kind : 2;
     uint64_t kind : 2;
     uint64_t span : 32;
-    uint64_t n : 28;  /* Used for both 'init_decls' and 'old_style_decl' buff */
+    uint64_t n : 30;  /* Used for both 'init_decls' and 'old_style_decl' buff */
     decl_spec_t declspec;
 
     union {
@@ -285,7 +276,6 @@ typedef enum stmt_kind {
 /* Represents a single statement. */
 struct stmt {
     uint64_t span : 32;
-    uint64_t node_kind : 8;
     uint64_t kind : 8;
 
     union {
@@ -460,9 +450,8 @@ typedef enum assign_kind {
 
 struct expr {
     uint64_t span : 32;
-    uint64_t node_kind : 2;
     uint64_t kind : 5;
-    uint64_t n : 25;  /* generally used to store number of items. */
+    uint64_t n : 27;  /* generally used to store number of items. */
 
     union {
         const char *ident;

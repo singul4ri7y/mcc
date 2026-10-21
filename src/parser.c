@@ -1081,7 +1081,6 @@ static expr_t *create_expr(
         parser_fatal_error("failed to create expr structure");
 
     memset(ex, 0, sizeof(*ex));
-    ex->node_kind = NODE_KIND_EXPR;
     ex->span = span;
     ex->kind = kind;
 
@@ -3678,7 +3677,6 @@ static declarator_t *parse_declarator(parser_t *restrict p, bool is_daddy) {
 static void init_declaration(decl_t *restrict d, decl_kind_t kind, int span) {
     memset(d, 0, sizeof(*d));
     /* Node specific fields. */
-    d->node_kind = NODE_KIND_DECL;
     d->span = span;
     d->kind = kind;
 }
@@ -4025,7 +4023,6 @@ static stmt_t *create_stmt(parser_t *restrict p) {
 static void init_stmt(stmt_t *restrict s, stmt_kind_t kind, int span) {
     memset(s, 0, sizeof(*s));
     /* Node fields. */
-    s->node_kind = NODE_KIND_STMT;
     s->span = span;
     s->kind = kind;
 }
