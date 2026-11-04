@@ -25,7 +25,10 @@ typedef enum status {
    STATUS_PARSERR = -5,
 
    /* No scope exists. */
-   STATUS_NOSCOPE = -6
+   STATUS_NOSCOPE = -6,
+
+   /* Invalid language standard string in std_parse(). */
+   STATUS_INVSTD = -7
 } status_t;
 
 #endif  /* MCC_STATUS_H */

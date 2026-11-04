@@ -389,15 +389,16 @@ bool diag_dump(
     }
     for(int i = 0; i < (int) count; i++) indicies[i] = i;
 
-    /* Temporary buffer. */
+    /* Temporary buffer used for merge sort. */
     int *buff = malloc(count * sizeof(int));  /* should suffice */
     if(buff == NULL) {
         death_completes_life("failed to allocate memory for merge sort "
                              "temporary buffer during diag_dump(), abort.");
     }
+
     /* Now sort. */
     msort(raw_report, raw_spans, indicies, buff, 0, (int) count - 1);
-    free(buff);  /* no longer need it. */
+    free(buff);
 
     int errors, warnings, notes;
     errors = warnings = notes = 0;

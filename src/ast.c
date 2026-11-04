@@ -168,83 +168,113 @@ end:
 }
 
 static const char *get_base_name(base_t base) {
+    const char *res = NULL;
+
     switch(base) {
-    case BASE_HEX:     return "hex";
-    case BASE_DECIMAL: return "decimal";
-    case BASE_OCTAL:   return "octal";
-    case BASE_BINARY:  return "binary";
-    default:           return "none";
+    case BASE_HEX:     res = "hex";     goto end;
+    case BASE_DECIMAL: res = "decimal"; goto end;
+    case BASE_OCTAL:   res = "octal";   goto end;
+    case BASE_BINARY:  res = "binary";  goto end;
+    default:           res = "none";    goto end;
     }
+
+end:
+    return res;
 }
 
 static const char *get_float_suffix_name(float_suffix_t suffix) {
+    const char *res = NULL;
+
     switch(suffix) {
-    case FLOAT_SUFFIX_F: return "f";
-    case FLOAT_SUFFIX_L: return "l";
-    default:             return "none";
+    case FLOAT_SUFFIX_F: res = "f";    goto end;
+    case FLOAT_SUFFIX_L: res = "l";    goto end;
+    default:             res = "none"; goto end;
     }
+
+end:
+    return res;
 }
 
 static const char *get_ch_prefix_name(unsigned int prefix) {
+    const char *res = NULL;
+
     switch(prefix) {
-    case STRING_CH_PREFIX_WIDE: return "wide";
-    default:                    return "none";
+    case STRING_CH_PREFIX_WIDE: res = "wide"; goto end;
+    default:                    res = "none"; goto end;
     }
+
+end:
+    return res;
 }
 
 static const char *get_unary_kind_name(unary_kind_t kind) {
+    const char *res = NULL;
+
     switch(kind) {
-    case UNARY_KIND_ADDR:    return "&";
-    case UNARY_KIND_DEREF:   return "*";
-    case UNARY_KIND_POS:     return "+";
-    case UNARY_KIND_NEG:     return "-";
-    case UNARY_KIND_BITNOT:  return "~";
-    case UNARY_KIND_LOGNOT:  return "!";
-    case UNARY_KIND_PRE_INC: return "++";
-    case UNARY_KIND_PRE_DEC: return "--";
-    default:                 return "?";
+    case UNARY_KIND_ADDR:    res = "&";  goto end;
+    case UNARY_KIND_DEREF:   res = "*";  goto end;
+    case UNARY_KIND_POS:     res = "+";  goto end;
+    case UNARY_KIND_NEG:     res = "-";  goto end;
+    case UNARY_KIND_BITNOT:  res = "~";  goto end;
+    case UNARY_KIND_LOGNOT:  res = "!";  goto end;
+    case UNARY_KIND_PRE_INC: res = "++"; goto end;
+    case UNARY_KIND_PRE_DEC: res = "--"; goto end;
+    default:                 res = "?";  goto end;
     }
+
+end:
+    return res;
 }
 
 static const char *get_binary_kind_name(binary_kind_t kind) {
+    const char *res = NULL;
+
     switch(kind) {
-    case BINARY_KIND_MUL:    return "*";
-    case BINARY_KIND_DIV:    return "/";
-    case BINARY_KIND_MOD:    return "%";
-    case BINARY_KIND_ADD:    return "+";
-    case BINARY_KIND_SUB:    return "-";
-    case BINARY_KIND_SHL:    return "<<";
-    case BINARY_KIND_SHR:    return ">>";
-    case BINARY_KIND_LT:     return "<";
-    case BINARY_KIND_LE:     return "<=";
-    case BINARY_KIND_GT:     return ">";
-    case BINARY_KIND_GE:     return ">=";
-    case BINARY_KIND_EQ:     return "==";
-    case BINARY_KIND_NE:     return "!=";
-    case BINARY_KIND_BITAND: return "&";
-    case BINARY_KIND_BITXOR: return "^";
-    case BINARY_KIND_BITOR:  return "|";
-    case BINARY_KIND_LOGAND: return "&&";
-    case BINARY_KIND_LOGOR:  return "||";
-    default:                 return "?";
+    case BINARY_KIND_MUL:    res = "*";  goto end;
+    case BINARY_KIND_DIV:    res = "/";  goto end;
+    case BINARY_KIND_MOD:    res = "%";  goto end;
+    case BINARY_KIND_ADD:    res = "+";  goto end;
+    case BINARY_KIND_SUB:    res = "-";  goto end;
+    case BINARY_KIND_SHL:    res = "<<"; goto end;
+    case BINARY_KIND_SHR:    res = ">>"; goto end;
+    case BINARY_KIND_LT:     res = "<";  goto end;
+    case BINARY_KIND_LE:     res = "<="; goto end;
+    case BINARY_KIND_GT:     res = ">";  goto end;
+    case BINARY_KIND_GE:     res = ">="; goto end;
+    case BINARY_KIND_EQ:     res = "=="; goto end;
+    case BINARY_KIND_NE:     res = "!="; goto end;
+    case BINARY_KIND_BITAND: res = "&";  goto end;
+    case BINARY_KIND_BITXOR: res = "^";  goto end;
+    case BINARY_KIND_BITOR:  res = "|";  goto end;
+    case BINARY_KIND_LOGAND: res = "&&"; goto end;
+    case BINARY_KIND_LOGOR:  res = "||"; goto end;
+    default:                 res = "?";  goto end;
     }
+
+end:
+    return res;
 }
 
 static const char *get_assign_kind_name(assign_kind_t kind) {
+    const char *res = NULL;
+
     switch(kind) {
-    case ASSIGN_KIND_ASGN: return "=";
-    case ASSIGN_KIND_ADD:  return "+=";
-    case ASSIGN_KIND_SUB:  return "-=";
-    case ASSIGN_KIND_MUL:  return "*=";
-    case ASSIGN_KIND_DIV:  return "/=";
-    case ASSIGN_KIND_MOD:  return "%=";
-    case ASSIGN_KIND_SHL:  return "<<=";
-    case ASSIGN_KIND_SHR:  return ">>=";
-    case ASSIGN_KIND_AND:  return "&=";
-    case ASSIGN_KIND_XOR:  return "^=";
-    case ASSIGN_KIND_OR:   return "|=";
-    default:               return "?";
+    case ASSIGN_KIND_ASGN: res = "=";   goto end;
+    case ASSIGN_KIND_ADD:  res = "+=";  goto end;
+    case ASSIGN_KIND_SUB:  res = "-=";  goto end;
+    case ASSIGN_KIND_MUL:  res = "*=";  goto end;
+    case ASSIGN_KIND_DIV:  res = "/=";  goto end;
+    case ASSIGN_KIND_MOD:  res = "%=";  goto end;
+    case ASSIGN_KIND_SHL:  res = "<<="; goto end;
+    case ASSIGN_KIND_SHR:  res = ">>="; goto end;
+    case ASSIGN_KIND_AND:  res = "&=";  goto end;
+    case ASSIGN_KIND_XOR:  res = "^=";  goto end;
+    case ASSIGN_KIND_OR:   res = "|=";  goto end;
+    default:               res = "?";   goto end;
     }
+
+end:
+    return res;
 }
 
 static void render_literal(

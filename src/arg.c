@@ -6,6 +6,7 @@
 #include "arg.h"
 #include "diag.h"
 #include "mcc.h"
+#include "std.h"
 #include "utils/buffer.h"
 
 
@@ -229,14 +230,13 @@ static int cb_std(
 
     int res = i + 1;
 
-    const char *std = strchr(argv[i], '=') + 1;
-    if(!strcmp(std, "c99"))
-        cctx->flags.std = STD_C99;
-    else if(!strcmp(std, "mc27"))
-        cctx->flags.std = STD_MC27;
+    std_t standard = 0;
+    const char *std_string = strchr(argv[i], '=') + 1;
+    status_t stat = std_parse(&standard, std_string);
+    if(STATUS_ISOK(stat)) cctx->flags.std = standard;
     else {
         arg_err("invalid C standard " COLOR_BOLD "'%s'" COLOR_RESET ", abort.",
-            std);
+            std_string);
         res = -1;
     }
 

@@ -111,6 +111,9 @@ void *map_get(const map_t *restrict map, const void *key, size_t size);
 /* Delete a value from the map. */
 bool map_fuckoff(map_t *restrict map, const void *key, size_t size);
 
+/* Resets the entire hash map. */
+void map_reset(map_t *restrict map);
+
 /* Destroy a hash map. */
 void map_release(map_t *restrict map);
 

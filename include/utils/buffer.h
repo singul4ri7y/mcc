@@ -24,33 +24,31 @@
 #define BUFFER_BACK(buff, type)    ((type *) buffer_back(buff))
 
 /* Foreach loop to iterate over the buffer. */
-#define BUFFER_FOREACHi(buff, type, value, __i)                               \
-    for(type *value = ((type *) (buff)->data) + __i;                          \
+#define BUFFER_FOREACHi(buff, type, value, start)                             \
+    for(type *value = ((type *) (buff)->data) + (start);                      \
         value < ((type *) (buff)->data) + (buff)->count;                      \
         value++)
 
 #define BUFFER_FOREACH0(buff, type, value)                                    \
     BUFFER_FOREACHi(buff, type, value, 0)
 
-#ifndef _BUFFER_FOREACH_EXPAND
-#define _BUFFER_FOREACH_EXPAND(_1, _2, _3, _4, FN, ...)  FN
+#ifndef BUFFER_FOREACH_EXPAND
+#define BUFFER_FOREACH_EXPAND_(_1, _2, _3, _4, FN, ...)  FN
 #endif  /* _BUFFER_FOREACH_EXPAND */
 
-#define BUFFER_FOREACH(...) _BUFFER_FOREACH_EXPAND(__VA_ARGS__,               \
-    BUFFER_FOREACHi, BUFFER_FOREACH0)(__VA_ARGS__)
+#define BUFFER_FOREACH(...) BUFFER_FOREACH_EXPAND_(__VA_ARGS__,               \
+    BUFFER_FOREACHi, BUFFER_FOREACH0, unused_)(__VA_ARGS__)
 
 /* Foreach loop to iterate over the buffer in reverse. */
-#define BUFFER_FOREACH_REVERSEi(buff, type, value, __i)                       \
-    for(type *value = ((type *) (buff)->data) + (__i);                        \
+#define BUFFER_FOREACH_REVERSEi(buff, type, value, start)                     \
+    for(type *value = ((type *) (buff)->data) + (start);                      \
         value >= ((type *) (buff)->data);                                     \
         value--)
+
 #define BUFFER_FOREACH_REVERSE0(buff, type, value)                            \
     BUFFER_FOREACH_REVERSEi(buff, type, value, (buff)->count - 1)
-#ifndef _BUFFER_FOREACH_REVERSE_EXPAND
-#define _BUFFER_FOREACH_REVERSE_EXPAND(_1, _2, _3, _4, FN, ...)  FN
-#endif  /* _BUFFER_FOREACH_REVERSE_EXPAND */
-#define BUFFER_FOREACH_REVERSE(...) _BUFFER_FOREACH_REVERSE_EXPAND(           \
-    __VA_ARGS__, BUFFER_FOREACH_REVERSEi, BUFFER_FOREACH_REVERSE0)(__VA_ARGS__)
+#define BUFFER_FOREACH_REVERSE(...) BUFFER_FOREACH_EXPAND_(__VA_ARGS__,       \
+    BUFFER_FOREACH_REVERSEi, BUFFER_FOREACH_REVERSE0, unused_)(__VA_ARGS__)
 
 
 /* Represent any type of buffer of any type. */

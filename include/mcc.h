@@ -12,11 +12,6 @@ typedef struct src {
     size_t nlines;
 } src_t;
 
-typedef enum std {
-    STD_C99,
-    STD_MC27
-} std_t;
-
 typedef enum stage {
     STAGE_PREPROCESS,  /* --preprocess, -p */
     STAGE_AST,         /* --ast, -a -> print ast */
@@ -32,8 +27,8 @@ typedef struct compile_ctx {
     uint16_t nsrcs;  /* no of sources, 65535 max */
 
     struct {
-        std_t std : 8;
-        stage_t stage: 8;
+        uint32_t std : 8;
+        uint32_t stage: 8;
     } flags;
 } compile_ctx_t;
 

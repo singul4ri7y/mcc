@@ -672,6 +672,12 @@ end:
     return res;
 }
 
+/* Resets the entire hash map. */
+void map_reset(map_t *restrict map) {
+    size_t total_size = map->nbuckets * MAP_ELEMENTS_PER_BUCKET;
+    memset(map->ctrl, MAP_EMPTY_CONTROL_BYTE, sizeof(total_size));
+}
+
 /* Destroy a hash map. */
 void map_release(map_t *restrict map) {
     if(map == NULL) goto end;

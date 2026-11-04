@@ -8,6 +8,7 @@
 #include "diag.h"
 #include "lex.h"
 #include "mcc.h"
+#include "std.h"
 #include "status.h"
 #include "parser.h"
 #include "ast.h"
@@ -17,11 +18,11 @@
 
 /* Get the token kind at ith index. TK -> Token Kind, not to be confused with
    'tk' used as parameter/variable names throughout, which means 'token'. */
-#define TK(p, i)               (p->tk_kind[(int) (i)])
+#define TK(p, i)               ((p)->tk_kind[(int) (i)])
 /* Get token information at i'th index. */
-#define REST(p, i)             (&p->tk_rest[(int) (i)])
+#define REST(p, i)             (&(p)->tk_rest[(int) (i)])
 /* We might a failed construct, when underlying productions panics. */
-#define FAILED_CONSTRUCT(p)    (p->panic_mode)
+#define FAILED_CONSTRUCT(p)    ((p)->panic_mode)
 
 /* Invokes error when there is parser fatality. */
 #define parser_fatal_error(fmt, ...)    death_completes_life(COLOR_BOLD      \
@@ -1976,7 +1977,7 @@ end:
     return res;
 }
 
-/* Returns literal prefix while populating start and end string pionter. */
+/* Returns literal prefix while populating 'start' and 'end' string pointer. */
 static string_ch_prefix_t string_ch_literal_bounds(
     parser_t *restrict p,
     const token_rest_t *rest,

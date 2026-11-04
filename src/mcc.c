@@ -7,6 +7,7 @@
 #include "ast.h"
 #include "diag.h"
 #include "status.h"
+#include "std.h"
 #include "utils/arena.h"
 #include "utils/buffer.h"
 #include "parser.h"
@@ -218,7 +219,7 @@ status_t compile_ctx_create(compile_ctx_t *restrict cctx) {
     if(cctx == NULL) { res = STATUS_NOARG; goto out; }
 
     memset(cctx, 0, sizeof(*cctx));
-    cctx->flags.std = STD_MC27;
+    cctx->flags.std = std_default();
     /* By default go all the way upto linking stage. */
     cctx->flags.stage = STAGE_LINK;
 
