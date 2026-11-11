@@ -1,19 +1,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdarg.h>
+#include <setjmp.h>
 #include <cmocka.h>
 
 #include "utils/arena.h"
 #include "status.h"
 
-/* Every allocation stores 24 bytes of metadata before the returned pointer:
- *   sizeof(arena_region_t*) + sizeof(size_t) + sizeof(size_t) = 24
- * The internal "used" counter is incremented by: size + align + 24 per allocation.
+/* Each allocation reserves metadata for the region pointer, slot offset,
+ * and packed uint64_t size/alignment. Slot size is size + align + META.
  */
-#define META 24
+#define META \
+    (sizeof(void *) + sizeof(size_t) + sizeof(uint64_t))
 
 /*************************************************************************/
 /* Creation of Arena */
@@ -73,8 +74,7 @@ static void test_arena_malloc(void **state) {
     assert_int_equal(a.region_size, 64*1024);
     assert_int_equal(a.tail->capacity, 64*1024);
     assert_null(a.tail->next);
-    /* used = size + align + META = 16384 + 8 + 24 = 16416 */
-    assert_int_equal(a.tail->used, 16416);
+    assert_int_equal(a.tail->used, 16 * 1024 + 8 + META);
 
     arena_release(&a);
 }
@@ -85,8 +85,7 @@ static void test_arena_malloc_fill_region(void **state) {
 
     arena_malloc(&a, 968, 8);
     assert_int_equal(a.tail->capacity, 1024);
-    /* used = 968 + 8 + 24 = 1000 */
-    assert_int_equal(a.tail->used, 1000);
+    assert_int_equal(a.tail->used, 968 + 8 + META);
 
     arena_release(&a);
 }
@@ -389,18 +388,15 @@ static void test_shrink_last_allocation_updates_used(void **state) {
     arena_create(&a, 1024);
 
     arena_malloc(&a, 100, 8);
-    /* used = 100 + 8 + 24 = 132 */
-    assert_int_equal(a.tail->used, 132);
+    assert_int_equal(a.tail->used, 100 + 8 + META);
 
     void *p = arena_malloc(&a, 200, 8);
     assert_non_null(p);
-    /* used was 132, now 132 + 200 + 8 + 24 = 364 */
+    /* Two slots are now reserved, each with alignment and metadata. */
 
     arena_realloc(&a, p, 80, 8);
-    /* Since p is last alloc, used should shrink by (200+8) - (80+8) = 120 */
-    /* So used = 364 - 120 = 244 */
-
-    assert_int_equal(a.tail->used, 244);
+    /* The final slot shrinks from 200 payload bytes to 80. */
+    assert_int_equal(a.tail->used, (100 + 8 + META) + (80 + 8 + META));
 
     arena_release(&a);
 }
@@ -411,19 +407,19 @@ static void test_shrink_non_last_allocation_keeps_used(void **state) {
 
     /* First allocation */
     arena_malloc(&a, 100, 8);
-    /* used = 132 */
+    /* First slot: 100 + 8 + META bytes. */
 
     void *p = arena_malloc(&a, 200, 8);
     assert_non_null(p);
-    /* used = 132 + 200 + 8 + 24 = 364 */
+    /* Second slot: 200 + 8 + META bytes. */
 
     /* Third allocation after p, so p is NOT last */
     arena_malloc(&a, 100, 8);
-    /* used = 364 + 100 + 8 + 24 = 496 */
+    /* Third slot: 100 + 8 + META bytes. */
 
     arena_realloc(&a, p, 80, 8);
     /* p is not the last allocation, so used stays the same */
-    assert_int_equal(a.tail->used, 496);
+    assert_int_equal(a.tail->used, 400 + 3 * (8 + META));
 
     arena_release(&a);
 }
@@ -550,7 +546,7 @@ static void test_realloc_invalid_alignment_fallback(void **state) {
     struct arena a;
     arena_create(&a, 1024);
 
-    void *p = arena_malloc(&a, 32, 8);
+    void *p = arena_malloc(&a, 32, sizeof(void *));
     assert_non_null(p);
 
     /* align=3 is not power of 2; should fall back to sizeof(void*) */
@@ -723,7 +719,7 @@ static void test_arena_reset(void **state) {
     arena_create(&a, 1024);
 
     arena_malloc(&a, 512, 8);
-    assert_int_equal(a.tail->used, 544);
+    assert_int_equal(a.tail->used, 512 + 8 + META);
 
     arena_reset(&a);
     assert_non_null(a.tail);
@@ -1385,16 +1381,20 @@ static void test_edge_realloc_to_new_region_offset_zero(void **state) {
     assert_ptr_equal(a.tail, a.head->next);
 
     /* Verifying q2 is in region 2 (tail) */
-    assert_ptr_equal(((arena_region_t **) q2)[-3], a.tail);
+    const unsigned char *meta = (const unsigned char *)q2 - META;
+    arena_region_t *stored_region;
+    memcpy(&stored_region, meta, sizeof(stored_region));
+    assert_ptr_equal(stored_region, a.tail);
 
     /* In original arena.c, when realloc moves to a newly created region,
        `offset` is not reset to 0. The stale old offset (132) is passed to
        `region->used = offset + total_size`, corrupting the new region's used counter
        (314 instead of 182). The metadata also stores 132 instead of 0.
        A correct implementation must store 0 as the offset into the new region. */
-    size_t offset_in_meta = ((size_t *) q2)[-2];
+    size_t offset_in_meta;
+    memcpy(&offset_in_meta, meta + sizeof(stored_region), sizeof(offset_in_meta));
     assert_int_equal(offset_in_meta, 0); /* CORRECT: offset into new region must be 0 */
-    assert_int_equal(a.tail->used, 182); /* CORRECT: total_size = 150 + 8 + 24 = 182 */
+    assert_int_equal(a.tail->used, 150 + 8 + META);
 
     arena_release(&a);
 }
@@ -1494,9 +1494,8 @@ static void test_edge_exact_capacity_fit(void **state) {
     struct arena a;
     arena_create(&a, 100);
 
-    /* META = 24, align = 8. total_size = size + 8 + 24 = size + 32.
-       To fit exactly 100 capacity, size = 68. */
-    void *p1 = arena_malloc(&a, 68, 8);
+    /* Payload plus alignment and metadata must exactly fill the region. */
+    void *p1 = arena_malloc(&a, 100 - 8 - META, 8);
     assert_non_null(p1);
     assert_int_equal(a.head->used, 100);
     assert_int_equal(a.head->capacity, 100);
