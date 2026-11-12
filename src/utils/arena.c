@@ -69,7 +69,12 @@ void *arena_realloc(
     void *ptr = NULL;  /* Stores original result pointer. */
     size_t offset = 0;  /* Region offset where the result allocation starts. */
     arena_region_t *region = (arena_region_t *) arena->head;
-    size_t total_size = size + align + ARENA_METADATA;
+
+    /* This step is crucial for 32-bit overflow check. */
+    size_t overhead = (size_t)align + ARENA_METADATA;
+    if (size > SIZE_MAX - overhead) goto end;
+    size_t total_size = size + overhead;
+
     /* Previous size and align if realloc(). */
     uint64_t size_and_align = 0;
     size_t orig_size = 0;
