@@ -12,12 +12,16 @@
 #endif  /* ARENA_DEFAULT_REGION_SIZE */
 
 /* Helper macros. */
+#define ARENA_MAX_ALIGNMENT            128
 #define ARENA_ALIGNOF(type)            offsetof(struct { char c; type x; }, x)
-#define ARENA_NEW(arena, type)         (type *) arena_calloc((arena), 1,       \
-    sizeof(type), ARENA_ALIGNOF(type))
+/* Typed allocations must fail rather than silently reduce type alignment. */
+#define ARENA_NEW(arena, type)         ((type *) (                           \
+    ARENA_ALIGNOF(type) > ARENA_MAX_ALIGNMENT ? NULL :                       \
+    arena_calloc((arena), 1, sizeof(type), ARENA_ALIGNOF(type))))
 
-#define ARENA_NEW_N(arena, type, n)    (type *) arena_calloc((arena), (n),     \
-    sizeof(type), ARENA_ALIGNOF(type))
+#define ARENA_NEW_N(arena, type, n)    ((type *) (                           \
+    ARENA_ALIGNOF(type) > ARENA_MAX_ALIGNMENT ? NULL :                       \
+    arena_calloc((arena), (n), sizeof(type), ARENA_ALIGNOF(type))))
 
 
 /* realloc-ing may move memory to a different location, making allocs from

@@ -13,8 +13,7 @@
 /* Each allocation reserves metadata for the region pointer, slot offset,
  * and packed uint64_t size/alignment. Slot size is size + align + META.
  */
-#define META \
-    (sizeof(void *) + sizeof(size_t) + sizeof(uint64_t))
+#define META (sizeof(void *) + sizeof(size_t) + sizeof(uint64_t))
 
 /*************************************************************************/
 /* Creation of Arena */
@@ -1534,6 +1533,214 @@ static void test_edge_all_alignments(void **state) {
 
 /*************************************************************************/
 
+/* Boundary, alignment, and live-allocation regressions. */
+
+static void test_header_overflow(void **state) {
+    arena_t a;
+    arena_create(&a, SIZE_MAX - 7);
+    /* The configured capacity fits size_t, but capacity + header does not. */
+    void *p = arena_malloc(&a, 32, 8);
+    assert_true(p == NULL);
+    assert_true(a.head == NULL && a.tail == NULL);
+    arena_release(&a);
+}
+
+static void test_malloc_used_overflow(void **state) {
+    arena_t a;
+    arena_create(&a, 256);
+    unsigned char *p = arena_malloc(&a, 64, 8);
+    assert_true(p != NULL);
+    memset(p, 0xA5, 64);
+    size_t used = a.head->used;
+    /* total_size fits, but adding the existing used count wraps. */
+    void *q = arena_malloc(&a, SIZE_MAX - (8 + META), 8);
+    assert_true(q == NULL);
+    assert_true(a.head->used == used);
+    for (size_t i = 0; i < 64; ++i) assert_true(p[i] == 0xA5);
+    arena_release(&a);
+}
+
+static void test_realloc_offset_overflow(void **state) {
+    arena_t a;
+    arena_create(&a, 256);
+    assert_true(arena_malloc(&a, 32, 8) != NULL);
+    unsigned char *p = arena_malloc(&a, 32, 8);
+    assert_true(p != NULL);
+    memset(p, 0xA5, 32);
+    size_t used = a.head->used;
+    void *q = arena_realloc(&a, p, SIZE_MAX - (8 + META), 8);
+    assert_true(q == NULL);
+    assert_true(a.head->used == used);
+    for (size_t i = 0; i < 32; ++i) assert_true(p[i] == 0xA5);
+    arena_release(&a);
+}
+
+static void test_realloc_other_region_overflow(void **state) {
+    arena_t a;
+    arena_create(&a, 128);
+    assert_true(arena_malloc(&a, 80, 8) != NULL);
+    unsigned char *p = arena_malloc(&a, 64, 8);
+    assert_true(p != NULL && a.head != a.tail);
+    memset(p, 0xA5, 64);
+    /* Block in-place growth, forcing the search of another region. */
+    assert_true(arena_malloc(&a, 16, 8) != NULL);
+    size_t used = a.head->used;
+    void *q = arena_realloc(&a, p, SIZE_MAX - (8 + META), 8);
+    assert_true(q == NULL);
+    assert_true(a.head->used == used);
+    for (size_t i = 0; i < 64; ++i) assert_true(p[i] == 0xA5);
+    arena_release(&a);
+}
+
+static void test_calloc_used_overflow(void **state) {
+    arena_t a;
+    arena_create(&a, 256);
+    assert_true(arena_malloc(&a, 64, 8) != NULL);
+    /* Multiplication is valid; only the later region-offset addition wraps. */
+    assert_true(arena_calloc(&a, 1, SIZE_MAX - (8 + META), 8) == NULL);
+    arena_release(&a);
+}
+
+static void test_realloc_reuses_other_region(void **state) {
+    arena_t a;
+    arena_create(&a, 256);
+    unsigned char *p = arena_malloc(&a, 64, 8);
+    assert_true(p != NULL);
+    memset(p, 0xA5, 64);
+    assert_true(arena_malloc(&a, 16, 8) != NULL);
+    assert_true(arena_malloc(&a, 160, 8) != NULL);
+    assert_true(a.head != a.tail);
+    /* Tail has room for the moved allocation. No new region is necessary. */
+    arena_region_t *tail = a.tail;
+    unsigned char *q = arena_realloc(&a, p, 16, 8);
+    assert_true(q == p);
+    q = arena_realloc(&a, p, 24, 8);
+    assert_true(q != NULL && q != p && a.tail == tail);
+    for (size_t i = 0; i < 16; ++i) assert_true(q[i] == 0xA5);
+    arena_release(&a);
+}
+
+static void test_repeated_release_and_recreate(void **state) {
+    arena_t a;
+    arena_create(&a, 128);
+    assert_true(arena_malloc(&a, 64, 8) != NULL);
+    arena_release(&a);
+    arena_release(&a);
+    arena_create(&a, 256);
+    assert_true(arena_malloc(&a, 64, 8) != NULL);
+    arena_release(&a);
+}
+
+static uint32_t next_random(uint32_t *seed) {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+    return *seed;
+}
+
+static void test_typed_allocation_alignment_limit(void **state) {
+#if defined(__GNUC__) || defined(__clang__)
+    typedef struct { int value; } __attribute__((aligned(128))) supported_t;
+    typedef struct { int value; } __attribute__((aligned(256))) unsupported_t;
+    arena_t a;
+    arena_create(&a, 4096);
+    supported_t *p = ARENA_NEW(&a, supported_t);
+    assert_non_null(p);
+    assert_true(((uintptr_t)p & 127) == 0);
+    assert_int_equal(p->value, 0);
+    p->value = 7;
+    supported_t *array = ARENA_NEW_N(&a, supported_t, 3);
+    assert_non_null(array);
+    for(size_t i = 0; i < 3; ++i) {
+        assert_true(((uintptr_t)&array[i] & 127) == 0);
+        assert_int_equal(array[i].value, 0);
+    }
+    size_t used = a.head->used;
+    assert_null(ARENA_NEW(&a, unsupported_t));
+    assert_null(ARENA_NEW_N(&a, unsupported_t, 3));
+    assert_int_equal(a.head->used, used);
+    assert_int_equal(p->value, 7);
+    arena_release(&a);
+#else
+    skip();
+#endif
+}
+
+/* Unlike the original operation-only fuzz test, check every byte of every
+ * live allocation after every operation, including operations on other slots.
+ */
+static void test_randomized_live_allocations(void **state) {
+    struct allocation {
+        unsigned char *ptr;
+        size_t size;
+        int align;
+        unsigned char value;
+    } slots[16] = {{0}};
+    const size_t region_sizes[] = {1, 128, 1024};
+    uint32_t seed = 0xC0FFEE;
+
+    for(size_t run = 0; run < sizeof(region_sizes) / sizeof(region_sizes[0]); ++run) {
+        arena_t a;
+        arena_create(&a, region_sizes[run]);
+        memset(slots, 0, sizeof(slots));
+        for(int step = 0; step < 3000; ++step) {
+            struct allocation *slot = &slots[next_random(&seed) % 16];
+            unsigned op = next_random(&seed) % 20;
+            size_t size = 1 + next_random(&seed) % 1024;
+            if(op == 0) {
+                arena_reset(&a);
+                memset(slots, 0, sizeof(slots));
+            } else if(slot->ptr == NULL) {
+                slot->align = 8 << (next_random(&seed) % 5);
+                slot->value = (unsigned char)next_random(&seed);
+                if(op & 1) {
+                    slot->ptr = arena_calloc(&a, size, 1, slot->align);
+                    assert_non_null(slot->ptr);
+                    for(size_t j = 0; j < size; ++j)
+                        assert_int_equal(slot->ptr[j], 0);
+                } else {
+                    slot->ptr = arena_malloc(&a, size, slot->align);
+                    assert_non_null(slot->ptr);
+                }
+                slot->size = size;
+                memset(slot->ptr, slot->value, size);
+            } else {
+                unsigned char *p = arena_realloc(&a, slot->ptr, size, slot->align);
+                assert_non_null(p);
+                size_t preserved = size < slot->size ? size : slot->size;
+                for(size_t j = 0; j < preserved; ++j)
+                    assert_int_equal(p[j], slot->value);
+                slot->ptr = p;
+                slot->size = size;
+                memset(p, slot->value, size);
+            }
+
+            for(arena_region_t *r = a.head; r != NULL; r = r->next)
+                assert_true(r->used <= r->capacity);
+            for(size_t i = 0; i < 16; ++i) {
+                if(slots[i].ptr == NULL) continue;
+                uintptr_t begin = (uintptr_t)slots[i].ptr;
+                uintptr_t end = begin + slots[i].size;
+                assert_true((begin & (slots[i].align - 1)) == 0);
+                int contained = 0;
+                for(arena_region_t *r = a.head; r != NULL; r = r->next) {
+                    uintptr_t base = (uintptr_t)r->data;
+                    if(begin >= base && end <= base + r->used) contained = 1;
+                }
+                assert_true(contained);
+                for(size_t j = 0; j < slots[i].size; ++j)
+                    assert_int_equal(slots[i].ptr[j], slots[i].value);
+                for(size_t j = 0; j < i; ++j) {
+                    if(slots[j].ptr == NULL) continue;
+                    uintptr_t other = (uintptr_t)slots[j].ptr;
+                    assert_true(end <= other || begin >= other + slots[j].size);
+                }
+            }
+        }
+        arena_release(&a);
+    }
+}
+
 int main(void)
 {
     const struct CMUnitTest tests[] = {
@@ -1653,6 +1860,17 @@ int main(void)
         cmocka_unit_test(test_edge_strndup_embedded_nulls),
         cmocka_unit_test(test_edge_exact_capacity_fit),
         cmocka_unit_test(test_edge_all_alignments),
+
+        /* Boundary and lifetime regressions */
+        cmocka_unit_test(test_header_overflow),
+        cmocka_unit_test(test_malloc_used_overflow),
+        cmocka_unit_test(test_realloc_offset_overflow),
+        cmocka_unit_test(test_realloc_other_region_overflow),
+        cmocka_unit_test(test_calloc_used_overflow),
+        cmocka_unit_test(test_realloc_reuses_other_region),
+        cmocka_unit_test(test_repeated_release_and_recreate),
+        cmocka_unit_test(test_randomized_live_allocations),
+        cmocka_unit_test(test_typed_allocation_alignment_limit),
     };
 
     return cmocka_run_group_tests(tests, NULL, NULL);

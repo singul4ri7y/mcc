@@ -16,6 +16,7 @@
 
 /* malloc() based region creation. */
 static arena_region_t *create_new_region(size_t capacity) {
+    if(capacity > SIZE_MAX - sizeof(arena_region_t)) return NULL;
     arena_region_t *r = (arena_region_t *) malloc(sizeof(*r) + capacity);
     if(r == NULL) goto out;
 
@@ -62,7 +63,7 @@ void *arena_realloc(
        architecture. Also, alignment should be always a power of 2. */
     if(
         align < (int) sizeof(void *) ||
-        align > 128 ||
+        align > ARENA_MAX_ALIGNMENT ||
         (align & (align - 1)) != 0
     ) { align = sizeof(void *); }
 
@@ -87,11 +88,10 @@ void *arena_realloc(
         /* See if we can allocate in current regions. */
         while(region != NULL) {
             /* If the allocation is feasible in current region. */
-            size_t total_offset = region->used + total_size;
-            if(total_offset <= region->capacity) {
+            if(total_size <= region->capacity - region->used) {
                 offset = region->used;
                 ptr = region->data + offset;
-                region->used = total_offset;
+                region->used += total_size;
                 goto calc_addr;
             }
 
@@ -138,7 +138,7 @@ void *arena_realloc(
            extended. */
         if(
             (offset == region_offset) &&
-            (region_offset + total_size <= region->capacity)
+            (total_size <= region->capacity - region_offset)
         ) {
             /* Memory location stays the same. */
             res = buff;
@@ -151,7 +151,7 @@ void *arena_realloc(
         for(arena_region_t *it = arena->head; it != NULL; it = it->next) {
             /* Exclude current region. */
             if(it == region) continue;
-            if(it->used + total_size <= it->capacity) {
+            if(total_size <= it->capacity - it->used) {
                 /* We've found a region we can allocate in. If there were no
                    further allocation in the current region, update. */
                 if(offset == region_offset)
