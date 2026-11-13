@@ -56,7 +56,6 @@ dkms.conf
 
 # build directory
 build/
-/docs/docs-site/
 
 # VS Code
 .vscode
