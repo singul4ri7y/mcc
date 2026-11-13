@@ -16,6 +16,8 @@
 
 /* malloc() based region creation. */
 static arena_region_t *create_new_region(size_t capacity) {
+    /* With 32-bit size_t, SIZE_MAX = 2^32 - 1; capacity + header must fit
+       within that limit, so capacity <= SIZE_MAX - sizeof(arena_region_t). */
     if(capacity > SIZE_MAX - sizeof(arena_region_t)) return NULL;
     arena_region_t *r = (arena_region_t *) malloc(sizeof(*r) + capacity);
     if(r == NULL) goto out;
