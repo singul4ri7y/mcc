@@ -63,7 +63,7 @@ void *arena_realloc(
        architecture. Also, alignment should be always a power of 2. */
     if(
         align < (int) sizeof(void *) ||
-        align > ARENA_MAX_ALIGNMENT ||
+        align > 128 ||
         (align & (align - 1)) != 0
     ) { align = sizeof(void *); }
 
@@ -103,11 +103,11 @@ void *arena_realloc(
         /* Region where the address was allocated, region offset in region
            data where the memory was allocated, size and alignment. */
         unsigned char *meta = (unsigned char *) buff - ARENA_METADATA;
-        region = *(arena_region_t **)meta;
+        region = *(arena_region_t **) meta;
         meta += sizeof(region);
-        offset = *(size_t *)meta;
+        offset = *(size_t *) meta;
         meta += sizeof(offset);
-        size_and_align = *(uint64_t *)meta;
+        size_and_align = *(uint64_t *) meta;
 
         orig_align = (int) (size_and_align & ALIGNMENT_MASK);
         orig_size = (size_t) ((size_and_align >> SIZE_SHIFT) &
@@ -214,13 +214,13 @@ calc_addr:
 
 inject_metadata:
     unsigned char *meta = (unsigned char *) res - ARENA_METADATA;
-    *(arena_region_t **)meta = region;
+    *(arena_region_t **) meta = region;
     meta += sizeof(region);
-    *(size_t *)meta = offset;
+    *(size_t *) meta = offset;
     meta += sizeof(offset);
     size_and_align = (uint64_t) size << SIZE_SHIFT;
     size_and_align |= (uint64_t) align & ALIGNMENT_MASK;
-    *(uint64_t *)meta = size_and_align;
+    *(uint64_t *) meta = size_and_align;
 
     if(buff != NULL && res != buff)
         (void) memmove(res, buff, size < orig_size ? size : orig_size);

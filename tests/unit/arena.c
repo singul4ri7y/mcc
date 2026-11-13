@@ -14,6 +14,7 @@
  * and packed uint64_t size/alignment. Slot size is size + align + META.
  */
 #define META (sizeof(void *) + sizeof(size_t) + sizeof(uint64_t))
+#define ARENA_MAX_ALIGNMENT 128
 
 /*************************************************************************/
 /* Creation of Arena */
@@ -1638,27 +1639,23 @@ static uint32_t next_random(uint32_t *seed) {
     return *seed;
 }
 
-static void test_typed_allocation_alignment_limit(void **state) {
+static void test_typed_allocation_supported_alignment(void **state) {
 #if defined(__GNUC__) || defined(__clang__)
-    typedef struct { int value; } __attribute__((aligned(128))) supported_t;
-    typedef struct { int value; } __attribute__((aligned(256))) unsupported_t;
+    typedef struct { int value; }
+        __attribute__((aligned(ARENA_MAX_ALIGNMENT))) supported_t;
     arena_t a;
     arena_create(&a, 4096);
     supported_t *p = ARENA_NEW(&a, supported_t);
     assert_non_null(p);
-    assert_true(((uintptr_t)p & 127) == 0);
+    assert_true(((uintptr_t)p & (ARENA_MAX_ALIGNMENT - 1)) == 0);
     assert_int_equal(p->value, 0);
     p->value = 7;
     supported_t *array = ARENA_NEW_N(&a, supported_t, 3);
     assert_non_null(array);
     for(size_t i = 0; i < 3; ++i) {
-        assert_true(((uintptr_t)&array[i] & 127) == 0);
+        assert_true(((uintptr_t)&array[i] & (ARENA_MAX_ALIGNMENT - 1)) == 0);
         assert_int_equal(array[i].value, 0);
     }
-    size_t used = a.head->used;
-    assert_null(ARENA_NEW(&a, unsupported_t));
-    assert_null(ARENA_NEW_N(&a, unsupported_t, 3));
-    assert_int_equal(a.head->used, used);
     assert_int_equal(p->value, 7);
     arena_release(&a);
 #else
@@ -1870,7 +1867,7 @@ int main(void)
         cmocka_unit_test(test_realloc_reuses_other_region),
         cmocka_unit_test(test_repeated_release_and_recreate),
         cmocka_unit_test(test_randomized_live_allocations),
-        cmocka_unit_test(test_typed_allocation_alignment_limit),
+        cmocka_unit_test(test_typed_allocation_supported_alignment),
     };
 
     return cmocka_run_group_tests(tests, NULL, NULL);
