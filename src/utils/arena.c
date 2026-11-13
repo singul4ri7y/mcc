@@ -16,6 +16,9 @@
 
 /* malloc() based region creation. */
 static arena_region_t *create_new_region(size_t capacity) {
+    /* With 32-bit size_t, SIZE_MAX = 2^32 - 1; capacity + header must fit
+       within that limit, so capacity <= SIZE_MAX - sizeof(arena_region_t). */
+    if(capacity > SIZE_MAX - sizeof(arena_region_t)) return NULL;
     arena_region_t *r = (arena_region_t *) malloc(sizeof(*r) + capacity);
     if(r == NULL) goto out;
 
@@ -69,7 +72,12 @@ void *arena_realloc(
     void *ptr = NULL;  /* Stores original result pointer. */
     size_t offset = 0;  /* Region offset where the result allocation starts. */
     arena_region_t *region = (arena_region_t *) arena->head;
-    size_t total_size = size + align + ARENA_METADATA;
+
+    /* This step is crucial for 32-bit overflow check. */
+    size_t overhead = (size_t)align + ARENA_METADATA;
+    if (size > SIZE_MAX - overhead) goto end;
+    size_t total_size = size + overhead;
+
     /* Previous size and align if realloc(). */
     uint64_t size_and_align = 0;
     size_t orig_size = 0;
@@ -82,11 +90,10 @@ void *arena_realloc(
         /* See if we can allocate in current regions. */
         while(region != NULL) {
             /* If the allocation is feasible in current region. */
-            size_t total_offset = region->used + total_size;
-            if(total_offset <= region->capacity) {
+            if(total_size <= region->capacity - region->used) {
                 offset = region->used;
                 ptr = region->data + offset;
-                region->used = total_offset;
+                region->used += total_size;
                 goto calc_addr;
             }
 
@@ -97,9 +104,13 @@ void *arena_realloc(
     else {
         /* Region where the address was allocated, region offset in region
            data where the memory was allocated, size and alignment. */
-        region = ((arena_region_t **) buff)[-3];
-        offset = ((size_t *) buff)[-2];
-        size_and_align = ((uint64_t *) buff)[-1];
+        unsigned char *meta = (unsigned char *) buff - ARENA_METADATA;
+        region = *(arena_region_t **) meta;
+        meta += sizeof(region);
+        offset = *(size_t *) meta;
+        meta += sizeof(offset);
+        size_and_align = *(uint64_t *) meta;
+
         orig_align = (int) (size_and_align & ALIGNMENT_MASK);
         orig_size = (size_t) ((size_and_align >> SIZE_SHIFT) &
             SIZE_MASK);
@@ -129,7 +140,7 @@ void *arena_realloc(
            extended. */
         if(
             (offset == region_offset) &&
-            (region_offset + total_size <= region->capacity)
+            (total_size <= region->capacity - region_offset)
         ) {
             /* Memory location stays the same. */
             res = buff;
@@ -142,7 +153,7 @@ void *arena_realloc(
         for(arena_region_t *it = arena->head; it != NULL; it = it->next) {
             /* Exclude current region. */
             if(it == region) continue;
-            if(it->used + total_size <= it->capacity) {
+            if(total_size <= it->capacity - it->used) {
                 /* We've found a region we can allocate in. If there were no
                    further allocation in the current region, update. */
                 if(offset == region_offset)
@@ -204,11 +215,14 @@ calc_addr:
         ~(align - 1));
 
 inject_metadata:
-    ((arena_region_t **) res)[-3] = region;  /* allocated region */
-    ((size_t *) res)[-2] = offset;  /* offset in the region */
+    unsigned char *meta = (unsigned char *) res - ARENA_METADATA;
+    *(arena_region_t **) meta = region;
+    meta += sizeof(region);
+    *(size_t *) meta = offset;
+    meta += sizeof(offset);
     size_and_align = (uint64_t) size << SIZE_SHIFT;
     size_and_align |= (uint64_t) align & ALIGNMENT_MASK;
-    ((uint64_t *) res)[-1] = size_and_align;
+    *(uint64_t *) meta = size_and_align;
 
     if(buff != NULL && res != buff)
         (void) memmove(res, buff, size < orig_size ? size : orig_size);
