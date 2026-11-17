@@ -737,46 +737,80 @@ resolved:
 
 /* Create and push a new scope. Generally when we enter a compound statement. */
 static void scope_push(parser_t *restrict p) {
-    /* Stores typedef names in a map. */
-    map_t tdefs = { 0 };
-    status_t stat = MAP_CREATE(&tdefs, int);
-    if(!STATUS_ISOK(stat)) {
-        fatal_error("failed to create scope; could not allocate "
-                           "map to store typedef names");
-    }
-
-    /* Push scope. */
-    stat = buffer_add(&p->scopes, &tdefs);
-    if(!STATUS_ISOK(stat))
-        fatal_error("failed to push scope to buffer");
+    scopes_t *scopes = &p->scopes;
+    scopes->count++;
 }
 
 /* Pop out a scope. Returns true on pop success. Generally when we leave
    a compound statement, pop should be called. */
 static bool scope_pop(parser_t *restrict p) {
     bool res = false;
-    map_t *tdefs = BUFFER_POP(&p->scopes, map_t);
-    if(tdefs == NULL) goto end;
+    scopes_t *scopes = &p->scopes;
+    if(scopes->count == 0) goto end;
 
-    map_release(tdefs);
+    buffer_t *tdef_bindings = &scopes->tdef_bindings;
+    while(tdef_bindings->count > 0) {
+        tdef_binding_t **last_bind =
+            BUFFER_BACK(tdef_bindings, tdef_binding_t *);
+        /* Leave bindings from outer scopes on the stack. */
+        if((*last_bind)->scope_count != scopes->count) break;
+        map_t *tdefs = &scopes->tdefs;
+        if((*last_bind)->prev == NULL) goto remove_binding;
+
+        /* Restore the binding hidden by this scope. */
+        status_t stat = MAP_SET(tdefs, (*last_bind)->name,
+            &(*last_bind)->prev);
+        if(!STATUS_ISOK(stat))
+            fatal_error("could not restore typedef binding");
+        goto release_binding;
+
+remove_binding:
+        /* No outer binding exists, so the name is no longer visible. */
+        if(!map_fuckoff(tdefs, (*last_bind)->name, strlen((*last_bind)->name)))
+            fatal_error("could not remove typedef binding");
+
+release_binding:
+        (void) buffer_pop(tdef_bindings);
+        free(*last_bind);
+    }
+    scopes->count--;
     res = true;
-
 end:
     return res;
 }
 
 /* Add a name to scope (typedefs or a variable). Name should be arena
    allocated. */
-static int add_name(map_t *restrict map, const char *name) {
+static int add_name(parser_t *restrict p, const char *name) {
     int res = STATUS_OK;
-    if(map == NULL || name == NULL) {
+    if(name == NULL) {
         res = STATUS_INVARG;
         goto end;
     }
+    scopes_t *scopes = &p->scopes;
+    if(scopes->count == 0) { res = STATUS_NOSCOPE; goto end; }
+    map_t *tdefs = &scopes->tdefs;
+    buffer_t *tdef_bindings = &scopes->tdef_bindings;
+    tdef_binding_t **latest_bind = MAP_GET(tdefs, name);
 
-    int value = 0;
-    res = MAP_SET(map, name, &value);
+    tdef_binding_t *new_binding = malloc(sizeof(*new_binding));
+    if(new_binding == NULL) { res = STATUS_NOMEM; goto end; }
+    new_binding->name = name;
+    new_binding->scope_count = scopes->count;
+    new_binding->prev = NULL;
 
+    /* If the name already exists in the map. */
+    if(latest_bind != NULL) {
+        new_binding->prev = *latest_bind;
+    }
+
+    res = buffer_add(tdef_bindings, &new_binding);
+    if(!STATUS_ISOK(res)) { free(new_binding); goto end; }
+    res = MAP_SET(tdefs, name, &new_binding);
+    if(!STATUS_ISOK(res)) {
+        (void) buffer_pop(tdef_bindings);
+        free(new_binding);
+    }
 end:
     return res;
 }
@@ -785,10 +819,7 @@ end:
 static void register_typedef_name(parser_t *restrict p, const char *name) {
     if(name == NULL) goto out;
 
-    map_t *tdef_scope = BUFFER_BACK(&p->scopes, map_t);
-    if(tdef_scope == NULL) goto fatal;
-
-    status_t stat = add_name(tdef_scope, name);
+    status_t stat = add_name(p, name);
     if(!STATUS_ISOK(stat)) goto fatal;
     goto out;
 
@@ -813,20 +844,17 @@ static void register_typedef_names(
     }
 }
 
-/* Returns true if the identifier is a typedef in any scope. */
+/* Returns true if the identifier is a currently visible typedef name. */
 static bool is_typedef_name(parser_t *restrict p, int name) {
     bool res = false;
     if(TK(p, name) != TOKEN_IDENT) goto end;
 
+    scopes_t *scopes = &p->scopes;
     const token_rest_t *rest = REST(p, name);
-    /* Last element in the buffer is the current scope. Loop through all the
-       scopes that came before including current scope. */
-    BUFFER_FOREACH_REVERSE(&p->scopes, map_t, tdef_scope) {
-        if(map_get(tdef_scope, rest->start, rest->loc.length) != NULL) {
-            res = true;
-            goto end;
-        }
-    }
+    tdef_binding_t **latest_bind = map_get(&scopes->tdefs, rest->start,
+        rest->loc.length);
+    if(latest_bind != NULL) /* the name exists in the map */
+        res = true;
 
 end:
     return res;
@@ -4820,9 +4848,17 @@ status_t parser_create(
     p->std = cctx->flags.std;
 
     /* Initialize scopes. */
-    res = BUFFER_CREATE(&p->scopes, map_t);  /* stores hash map of typedefs */
+    scopes_t *scopes = &p->scopes;
+    res = BUFFER_CREATE(&scopes->tdef_bindings, tdef_binding_t *);
     if(!STATUS_ISOK(res))
-        fatal_error("could not allocate buffer to store scopes");
+        fatal_error("could not allocate buffer to store "
+                           "typedef bindings");
+
+    res = MAP_CREATE(&scopes->tdefs, tdef_binding_t *);
+    if(!STATUS_ISOK(res)) {
+        buffer_release(&scopes->tdef_bindings);
+        fatal_error("could not create map to store typedef names");
+    }
 
 out:
     return res;
@@ -4895,7 +4931,18 @@ status_t parser_reload(
     p->pos = 0;
     p->had_error = p->panic_mode = false;
     /* Reset scopes. */
-    while(scope_pop(p));
+    scopes_t *scopes = &p->scopes;
+    /* Names may belong to an arena that has already been reset. */
+    while(scopes->tdef_bindings.count > 0) {
+        tdef_binding_t **last_bind =
+            BUFFER_POP(&scopes->tdef_bindings, tdef_binding_t *);
+        free(*last_bind);
+    }
+    map_release(&scopes->tdefs);
+    res = MAP_CREATE(&scopes->tdefs, tdef_binding_t *);
+    if(!STATUS_ISOK(res))
+        fatal_error("could not reset map to store typedef names");
+    scopes->count = 0;
 
 end:
     return res;
@@ -4963,7 +5010,15 @@ void parser_release(parser_t *restrict p) {
         p->count = p->pos = 0;
 
         /* Release all scopes. */
-        while(scope_pop(p));
-        buffer_release(&p->scopes);
+        scopes_t *scopes = &p->scopes;
+        /* Names may belong to an arena that has already been released. */
+        while(scopes->tdef_bindings.count > 0) {
+            tdef_binding_t **last_bind =
+                BUFFER_POP(&scopes->tdef_bindings, tdef_binding_t *);
+            free(*last_bind);
+        }
+        map_release(&scopes->tdefs);
+        buffer_release(&scopes->tdef_bindings);
+        scopes->count = 0;
     }
 }
