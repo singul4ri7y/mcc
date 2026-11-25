@@ -60,6 +60,18 @@ typedef struct parse_rule {
     prec_t prec;
 } parse_rule_t;
 
+/* Attaches with typedef name mapping to store scope information. */
+typedef struct tdef_symbol {
+    const char *name;
+    int scope_depth;
+    int prev_id;  /* Index of the previous symbol for this name. */
+} tdef_symbol_t;
+
+typedef struct scope {
+    int depth;
+    map_t tdefs;
+    buffer_t tdef_symbols;  /* Stack the typedef symbols */
+} scope_t;
 
 /* FORWARD DECLARATIONS. */
 static bool start_of_decl_spec(parser_t *restrict p, int tk, bool allow_storage,
@@ -730,45 +742,48 @@ resolved:
         p->panic_mode = false;
 }
 
-/* Create and push a new scope. Generally when we enter a compound statement. */
+/* Enter a nested scope. */
 static void scope_push(parser_t *restrict p) {
-    scopes_t *scopes = &p->scopes;
-    scopes->count++;
+    scope_t *scope = BUFFER_BACK(&p->scopes, scope_t);
+    if(scope == NULL)
+        parser_fatal_error("could not enter scope: scope storage is missing");
+    scope->depth++;
 }
 
 /* Pop out a scope. Returns true on pop success. Generally when we leave
    a compound statement, pop should be called. */
 static bool scope_pop(parser_t *restrict p) {
     bool res = false;
-    scopes_t *scopes = &p->scopes;
-    if(scopes->count == 0) goto end;
+    scope_t *scope = BUFFER_BACK(&p->scopes, scope_t);
+    if(scope == NULL)
+        parser_fatal_error("could not leave scope: scope storage is missing");
+    if(scope->depth == 0) goto end;
 
-    buffer_t *tdef_bindings = &scopes->tdef_bindings;
-    while(tdef_bindings->count > 0) {
-        tdef_binding_t **last_bind =
-            BUFFER_BACK(tdef_bindings, tdef_binding_t *);
-        /* Leave bindings from outer scopes on the stack. */
-        if((*last_bind)->scope_count != scopes->count) break;
-        map_t *tdefs = &scopes->tdefs;
-        if((*last_bind)->prev == NULL) goto remove_binding;
+    buffer_t *tdef_symbols = &scope->tdef_symbols;
+    while(tdef_symbols->count > 0) {
+        tdef_symbol_t *last_sym = BUFFER_BACK(tdef_symbols, tdef_symbol_t);
+        /* Leave symbols from outer scopes on the stack. */
+        if(last_sym->scope_depth != scope->depth) break;
 
-        /* Restore the binding hidden by this scope. */
-        status_t stat = MAP_SET(tdefs, (*last_bind)->name,
-            &(*last_bind)->prev);
+        map_t *tdefs = &scope->tdefs;
+        /* Last removable symbol should to be f**ked off from map */
+        if(last_sym->prev_id == -1) goto remove_symbol;
+
+        /* Restore the symbol hidden by this scope. */
+        status_t stat = MAP_SET(tdefs, last_sym->name, &last_sym->prev_id);
         if(!STATUS_ISOK(stat))
-            parser_fatal_error("could not restore typedef binding");
-        goto release_binding;
+            parser_fatal_error("could not restore typedef symbol");
+        goto release_symbol;
 
-remove_binding:
-        /* No outer binding exists, so the name is no longer visible. */
-        if(!map_fuckoff(tdefs, (*last_bind)->name, strlen((*last_bind)->name)))
-            parser_fatal_error("could not remove typedef binding");
+remove_symbol:
+        /* No outer symbol left, so the name is no longer visible. */
+        if(!map_fuckoff(tdefs, last_sym->name, strlen(last_sym->name)))
+            parser_fatal_error("could not remove typedef symbol");
 
-release_binding:
-        (void) buffer_pop(tdef_bindings);
-        free(*last_bind);
+release_symbol:
+        (void) buffer_pop(tdef_symbols);
     }
-    scopes->count--;
+    scope->depth--;
     res = true;
 end:
     return res;
@@ -782,29 +797,32 @@ static int add_name(parser_t *restrict p, const char *name) {
         res = STATUS_INVARG;
         goto end;
     }
-    scopes_t *scopes = &p->scopes;
-    if(scopes->count == 0) { res = STATUS_NOSCOPE; goto end; }
-    map_t *tdefs = &scopes->tdefs;
-    buffer_t *tdef_bindings = &scopes->tdef_bindings;
-    tdef_binding_t **latest_bind = MAP_GET(tdefs, name);
+    scope_t *scope = BUFFER_BACK(&p->scopes, scope_t);
+    if(scope == NULL)
+        parser_fatal_error("could not register typedef: "
+                           "scope storage is missing");
 
-    tdef_binding_t *new_binding = malloc(sizeof(*new_binding));
-    if(new_binding == NULL) { res = STATUS_NOMEM; goto end; }
-    new_binding->name = name;
-    new_binding->scope_count = scopes->count;
-    new_binding->prev = NULL;
+    if(scope->depth == 0) { res = STATUS_NOSCOPE; goto end; }
+    map_t *tdefs = &scope->tdefs;
+    buffer_t *tdef_symbols = &scope->tdef_symbols;
+    int *latest_id = MAP_GET(tdefs, name);
+
+    tdef_symbol_t new_symbol = { 0 };
+    new_symbol.name = name;
+    new_symbol.scope_depth = scope->depth;
+    new_symbol.prev_id = -1;
 
     /* If the name already exists in the map. */
-    if(latest_bind != NULL) {
-        new_binding->prev = *latest_bind;
-    }
+    if(latest_id != NULL)
+        new_symbol.prev_id = *latest_id;
 
-    res = buffer_add(tdef_bindings, &new_binding);
-    if(!STATUS_ISOK(res)) { free(new_binding); goto end; }
-    res = MAP_SET(tdefs, name, &new_binding);
+    int new_id = (int) tdef_symbols->count;
+
+    res = buffer_add(tdef_symbols, &new_symbol);
+    if(!STATUS_ISOK(res)) goto end;
+    res = MAP_SET(tdefs, name, &new_id);
     if(!STATUS_ISOK(res)) {
-        (void) buffer_pop(tdef_bindings);
-        free(new_binding);
+        (void) buffer_pop(tdef_symbols);
     }
 end:
     return res;
@@ -844,11 +862,11 @@ static bool is_typedef_name(parser_t *restrict p, int name) {
     bool res = false;
     if(TK(p, name) != TOKEN_IDENT) goto end;
 
-    scopes_t *scopes = &p->scopes;
+    scope_t *scope = BUFFER_BACK(&p->scopes, scope_t);
     const token_rest_t *rest = REST(p, name);
-    tdef_binding_t **latest_bind = map_get(&scopes->tdefs, rest->start,
-        rest->loc.length);
-    if(latest_bind != NULL) /* the name exists in the map */
+    int *latest_id = map_get(&scope->tdefs,
+        rest->start, rest->loc.length);
+    if(latest_id != NULL) /* the name exists in the map */
         res = true;
 
 end:
@@ -4827,16 +4845,23 @@ status_t parser_create(
     p->std = cctx->flags.std;
 
     /* Initialize scopes. */
-    scopes_t *scopes = &p->scopes;
-    res = BUFFER_CREATE(&scopes->tdef_bindings, tdef_binding_t *);
+    scope_t init_scope = { 0 };
+    res = BUFFER_CREATE(&p->scopes, scope_t);
     if(!STATUS_ISOK(res))
-        parser_fatal_error("could not allocate buffer to store "
-                           "typedef bindings");
+        parser_fatal_error("could not allocate buffer to store scope");
 
-    res = MAP_CREATE(&scopes->tdefs, tdef_binding_t *);
+    res = BUFFER_CREATE(&init_scope.tdef_symbols, tdef_symbol_t);
+    if(!STATUS_ISOK(res))
+        parser_fatal_error("could not allocate buffer to store tdef symbols");
+
+    res = MAP_CREATE(&init_scope.tdefs, int);
     if(!STATUS_ISOK(res)) {
-        buffer_release(&scopes->tdef_bindings);
-        parser_fatal_error("could not create map to store typedef names");
+        parser_fatal_error("could not create map to store tdef indices");
+    }
+
+    res = buffer_add(&p->scopes, &init_scope);
+    if(!STATUS_ISOK(res)) {
+        parser_fatal_error("could not add scope to buffer");
     }
 
 out:
@@ -4910,18 +4935,19 @@ status_t parser_reload(
     p->pos = 0;
     p->had_error = p->panic_mode = false;
     /* Reset scopes. */
-    scopes_t *scopes = &p->scopes;
-    /* Names may belong to an arena that has already been reset. */
-    while(scopes->tdef_bindings.count > 0) {
-        tdef_binding_t **last_bind =
-            BUFFER_POP(&scopes->tdef_bindings, tdef_binding_t *);
-        free(*last_bind);
-    }
-    map_release(&scopes->tdefs);
-    res = MAP_CREATE(&scopes->tdefs, tdef_binding_t *);
+    scope_t *scope = BUFFER_BACK(&p->scopes, scope_t);
+    buffer_release(&scope->tdef_symbols);
+
+    res = BUFFER_CREATE(&scope->tdef_symbols, tdef_symbol_t);
+    if(!STATUS_ISOK(res))
+        parser_fatal_error("could not recreate typedef symbol buffer");
+
+    map_release(&scope->tdefs);
+    res = MAP_CREATE(&scope->tdefs, int);
     if(!STATUS_ISOK(res))
         parser_fatal_error("could not reset map to store typedef names");
-    scopes->count = 0;
+
+    scope->depth = 0;
 
 end:
     return res;
@@ -4980,7 +5006,7 @@ bool parser_everything_aight(parser_t *restrict p) {
 /* Destroy parser. */
 void parser_release(parser_t *restrict p) {
     if(p != NULL) {
-        /* Free tokens and diagnostic reports. */
+        /* Free token arrays. */
         free(p->tk_kind);
         free(p->tk_rest);
 
@@ -4989,15 +5015,11 @@ void parser_release(parser_t *restrict p) {
         p->count = p->pos = 0;
 
         /* Release all scopes. */
-        scopes_t *scopes = &p->scopes;
-        /* Names may belong to an arena that has already been released. */
-        while(scopes->tdef_bindings.count > 0) {
-            tdef_binding_t **last_bind =
-                BUFFER_POP(&scopes->tdef_bindings, tdef_binding_t *);
-            free(*last_bind);
+        scope_t *scope = BUFFER_BACK(&p->scopes, scope_t);
+        if(scope != NULL) {
+            buffer_release(&scope->tdef_symbols);
+            map_release(&scope->tdefs);
         }
-        map_release(&scopes->tdefs);
-        buffer_release(&scopes->tdef_bindings);
-        scopes->count = 0;
+        buffer_release(&p->scopes);
     }
 }

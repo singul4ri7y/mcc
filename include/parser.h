@@ -4,21 +4,7 @@
 #include <stdbool.h>
 #include "mcc.h"
 #include "utils/buffer.h"
-#include "utils/map.h"
 #include "lex.h"
-
-/* Attaches with typedef name mapping to store scope information. */
-typedef struct tdef_binding {
-    const char *name;
-    int scope_count;
-    struct tdef_binding *prev;
-} tdef_binding_t;
-
-typedef struct scopes {
-    int count;
-    map_t tdefs;
-    buffer_t tdef_bindings;  /* stack of binding pointers */
-} scopes_t;
 
 typedef struct parser {
     arena_t *arena;
@@ -28,7 +14,7 @@ typedef struct parser {
     int pos;                  /* current token position. */
     buffer_t *report;
     buffer_t *spans;          /* buffer to hold spans */
-    scopes_t scopes;
+    buffer_t scopes;          /* holds the parser's scope state */
     unsigned int panic_mode : 1;
     unsigned int had_error : 1;
     unsigned int std : 4;
