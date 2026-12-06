@@ -5,6 +5,16 @@
 #include <stddef.h>
 #include "status.h"
 
+
+/* Helper on top of death_completes_life(). Invoke when there is a fatal error,
+   e.g. OOM. */
+#define fatal_error_expansion_(fmt, ...)    death_completes_life(COLOR_BOLD    \
+    __FILE__ " at %s() in line %d: " COLOR_RESET fmt, __func__, __LINE__,      \
+    __VA_ARGS__)
+#define fatal_error(...)    fatal_error_expansion_(__VA_ARGS__, 0)
+
+
+/* A single processed source. C (or MatC) source for now. */
 typedef struct src {
     const char *name;
     const char *content;
@@ -20,6 +30,8 @@ typedef enum stage {
     STAGE_LINK         /* default */
 } stage_t;
 
+/* Stores flags, current standards, sources and common stuff which is shared
+   across stages. */
 typedef struct compile_ctx {
     const char *out;  /* output filename */
     /* Multiple '\0' terminated source filename/filepath in a single buffer. */

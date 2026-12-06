@@ -19,9 +19,20 @@
 #define UTF8_UPARROW    "\xE2\x86\x91"
 
 
+/* Diagnostic code info. */
+typedef struct diag_code_info {
+    uint32_t num;
+    const char *name;
+} diag_code_info_t;
+
+
 /* Empty span, automatically zeroed out. */
 static const span_t no_span;
-
+static diag_code_info_t code_info[DIAG_CODE_COUNT_] = {
+#define DIAG_CODE_INFO_(code, num, name)    [DIAG_CODE_##code] = { num, name },
+    DIAG_CODES(DIAG_CODE_INFO_)
+#undef DIAG_CODE_INFO_
+};
 
 /* Sorts and merges two array of diagnostic indicies. */
 static void merge(
@@ -246,7 +257,7 @@ static const char *kind_msgs[] = {
 };
 /* Renders a single diagnostic. */
 static void diag_render(
-    diag_kind_t kind,
+    diag_kind_t kind, diag_code_t code,
     span_t *restrict span,
     const char *summary, const char *label,
     src_t *restrict src,
@@ -265,6 +276,11 @@ static void diag_render(
     /* Message kind. */
     fprintf(stderr, "%s", kind_msgs[kind]);
     fprintf(stderr, COLOR_RESET);
+
+    if(!followup && code != DIAG_CODE_NONE) {
+        const diag_code_info_t *const info = &code_info[code];
+        fprintf(stderr, " [E%04d %s]", info->num, info->name);
+    }
 
     /* Span info and label. */
     if(span) {
@@ -286,7 +302,7 @@ static void diag_render(
 /* Creates a diag_t structure. */
 static status_t diag_create(
     diag_t *restrict diag, arena_t *restrict arena,
-    diag_kind_t kind, int span,
+    diag_kind_t kind, span_id_t span, diag_code_t code,
     const char *s_fmt, const char *l_fmt,
     va_list va
 ) {
@@ -313,6 +329,7 @@ static status_t diag_create(
 
     diag->data = (void *) data;
     diag->span = span;
+    diag->code = code;
 
 end:
     return res;
@@ -323,7 +340,7 @@ end:
    and label using the same variable argument list. */
 status_t diag_add(
     buffer_t *restrict report, arena_t *restrict arena,
-    diag_kind_t kind, int span,
+    diag_kind_t kind, span_id_t span, diag_code_t code,
     const char *s_fmt, const char *l_fmt,
     va_list va
 ) {
@@ -331,7 +348,7 @@ status_t diag_add(
     if(s_fmt == NULL) { res = STATUS_INVARG; goto end; }
 
     diag_t diag;
-    res = diag_create(&diag, arena, kind, span, s_fmt, l_fmt, va);
+    res = diag_create(&diag, arena, kind, span, code, s_fmt, l_fmt, va);
     if(!STATUS_ISOK(res)) goto end;
 
     res = buffer_add(report, &diag);
@@ -345,7 +362,7 @@ end:
    argument list. */
 status_t diag_followup(
     buffer_t *restrict report, arena_t *restrict arena,
-    diag_kind_t kind, int span,
+    diag_kind_t kind, span_id_t span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 ) {
@@ -357,7 +374,8 @@ status_t diag_followup(
 
     diag_t *followup = ARENA_NEW(arena, diag_t);
     if(followup == NULL) { res = STATUS_NOMEM; goto end; }
-    res = diag_create(followup, arena, kind, span, s_fmt, l_fmt, va);
+    res = diag_create(followup, arena, kind, span, DIAG_CODE_NONE, s_fmt, l_fmt,
+        va);
     if(!STATUS_ISOK(res)) goto end;
 
     diag_t *cur = BUFFER_BACK(report, diag_t);
@@ -432,11 +450,11 @@ bool diag_dump(
             /* Summary message and label. */
             const char *summary = data;
             const char *label = summary + strlen(summary) + 1;
-            span_t *span = cur->span >= 0 ?
+            span_t *span = cur->span != nospan ?
                 BUFFER_GET(spans, span_t, cur->span) :
                 NULL;
 
-            diag_render(kind, span, summary, label, src, followup);
+            diag_render(kind, cur->code, span, summary, label, src, followup);
 
             cur = cur->next;
             followup = true;

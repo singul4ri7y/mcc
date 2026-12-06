@@ -289,7 +289,7 @@ typedef enum std {
     /* Removed features (C99 removed the implicit ones, C23 the K&R ones) */   \
     Z(IMPLICIT_INT, "Implicit int",                                            \
       "A declaration can leave out the type and default to int.",              \
-      STD_C89, STD_C99, false)                                                 \
+      STD_C89, STD_C99, true)                                                  \
     Z(IMPLICIT_FUNC, "Implicit function declarations",                         \
       "Calling an undeclared function declares it implicitly.",                \
       STD_C89, STD_C99, false)                                                 \
@@ -341,8 +341,8 @@ typedef struct std_feature_info {
     const char *const desc;
 
     /* Standard information. */
-    uint64_t since : 8;
-    uint64_t until : 8;
+    uint64_t since : 30;
+    uint64_t until : 30;
     uint64_t implemented : 1;
 } std_feature_info_t;
 

@@ -36,7 +36,7 @@
 #define MAP_MAX_CUCKOO_KICK_COUNT        1024
 
 
-/* Create a string map. */
+/* Create a "string" map. */
 #define MAP_CREATE(map, type)                               \
     map_create(map, NULL, map_str_eq_fn, sizeof(char *),    \
     sizeof(type), MAP_DEFAULT_CUCKOO_KICK_COUNT, true)
@@ -48,6 +48,10 @@
 /* Get a value from the map using string key. */
 #define MAP_GET(map, key)                                   \
     map_get(map, key, strlen(key))
+
+/* Remove a value from the map using string key. */
+#define MAP_FUCKOFF(map, key)                               \
+    map_fuckoff(map, key, strlen(key))
 
 
 /* 'map_key_t' and 'map_hash_t' are interchangeable. */

@@ -1274,6 +1274,11 @@ static void render_decl(
         render_type_decl(d, depth, spans);
         break;
 
+    case DECL_KIND_EMPTY:
+        render_indent(depth);
+        puts("!EmptyDeclaration");
+        break;
+
     default:
         render_indent(depth);
         printf("!%sDeclaration", depth == 0 ? "External" : "");
