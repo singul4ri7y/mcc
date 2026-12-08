@@ -10,7 +10,7 @@
 
 /* === HELPER FUNCTIONS === */
 
-static inline mcir_id_t buf_push_with_id(
+static inline mcir_id_t buff_push_with_id(
     buffer_t *restrict buff,
     void *restrict value
 ) {
@@ -143,7 +143,7 @@ void mcir_ctx_register_symbol(
     info.prev = mcir_ctx_lookup_symbol(ctx, namespace, name);
     info.id = id;
 
-    mcir_sym_id_t new_iid = buf_push_with_id(&ctx->symtab.symbols[namespace],
+    mcir_sym_id_t new_iid = buff_push_with_id(&ctx->symtab.symbols[namespace],
         &info);
     if(new_iid == noid)
         fatal_error("failed to push symbol info to the info buffer");
@@ -196,6 +196,12 @@ void mcir_ctx_release(mcir_ctx_t *restrict ctx) {
     if(ctx == NULL) goto end;
 
     map_release(&ctx->intern);
+
+    /* Free symbol table. */
+    for(uint32_t i = 0; i < NAMESPACE_COUNT_; i++) {
+        map_release(&ctx->symtab.lookup[i]);
+        buffer_release(&ctx->symtab.symbols[i]);
+    }
 
 end:
     return;
