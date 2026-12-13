@@ -6,18 +6,16 @@
 #include "utils/arena.h"
 #include "utils/buffer.h"
 #include "utils/map.h"
+#include "mcc.h"
 #include "status.h"
 #include "diag.h"
-
-
-/* Invalid id. */
-#define noid    ((mcir_id_t) 0xFFFFFFFF)
+#include "std.h"
 
 
 /* 32-bit unsigned IDs for indexing into IR context buffers, such as. types,
    functions, scopes, declarations etc. Every construct in IR is a "construct"
    stored in a buffer with an ID. */
-typedef uint32_t mcir_id_t;
+typedef mcc_id_t mcir_id_t;
 typedef mcir_id_t mcir_type_id_t;
 typedef mcir_id_t mcir_sym_id_t;  /* symbol id */
 
@@ -48,8 +46,8 @@ typedef enum mcir_symbol_ns {
 } mcir_symbol_ns_t;
 
 /* Stores symbol information, alongside previous shadowed symbol. A symbol is
- * shadowed when there is a similar
- */
+   shadowed when there is a similar symbol in the symbol map/table, e.g. when
+   you declare variables of the same name in two different scope. */
 typedef struct mcir_syminfo {
     const char *name;     /* symbol name, needed during scope pop */
     mcir_sym_id_t prev;   /* previous shadowed symbol id */
@@ -57,7 +55,8 @@ typedef struct mcir_syminfo {
     mcir_id_t id;
 } mcir_syminfo_t;
 
-/* Symbol table per scope. Hashmap stores the  */
+/* Symbol table per scope. Hashmap stores the symbol id, which is an index to
+   the symbol info buffer. During shadowing, the symbol id is changed. */
 typedef struct mcir_symtab {
     /* Lookup table for symbols. Returns symbol id. */
     map_t lookup[NAMESPACE_COUNT_];
@@ -77,7 +76,13 @@ typedef struct mcir_ctx {
     /* IR buffers. */
     buffer_t types;    /* mcir_type_t */
 
+    /* Frequently used builtin types. Initialized during creation of context. */
+    struct {
+        mcir_type_t int_;
+    } t;
+
     uint32_t depth;    /* current scope depth */
+    std_t std;
 } mcir_ctx_t;
 
 
@@ -85,7 +90,8 @@ typedef struct mcir_ctx {
 status_t mcir_ctx_create(
     mcir_ctx_t *restrict mctx,
     arena_t *restrict mcir_arena,
-    buffer_t *restrict report
+    buffer_t *restrict report,
+    std_t current_std
 );
 
 /* Lowers the AST to unresolved typed Material C IR. Performs light semantic

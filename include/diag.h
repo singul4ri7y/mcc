@@ -13,7 +13,7 @@
 #define DIAG_LABEL_MAX_LENGTH      64
 
 /* Indicates no span. */
-#define nospan    ((uint32_t) 0xFFFFFFFF)
+#define nospan    noid
 
 /* Terminal colors for niceties. */
 #define COLOR_HELP     "\x1b[1;32m"  /* green */
@@ -28,6 +28,7 @@
     Z(NONE,           0000U, "none_")             \
     Z(GENERIC,        0001U, "generic")           \
     Z(USUPPORTED,     0002U, "unsupported")       \
+    Z(STD_FEATURE,    0003U, "std-feature")       \
 \
     /* Static analysis. */                        \
     Z(BAD_SPECIFIERS, 1000U, "bad-specifiers")

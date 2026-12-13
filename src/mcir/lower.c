@@ -3,8 +3,18 @@
 #include "ast.h"
 #include "status.h"
 #include "internal.h"
+#include "std.h"
 #include "utils/buffer.h"
 
+
+/* Feature require diagnostics wrapper. */
+static inline bool lower_require_feature(
+    mcir_ctx_t *restrict ctx,
+    std_feature_t feature, span_id_t span
+) {
+    return std_require_feature(ctx->std, feature, span, ctx->report,
+        ctx->arena);
+}
 
 /* Diagnostic helper. */
 static inline void mcir_diag(
@@ -52,6 +62,7 @@ static mcir_type_id_t lower_decl_spec(
             "should be only one storage class");
     }
 
+    /* Tag spec. */
     if(spec->tag_spec.kind != TAG_KIND_NONE) {
         /* We can't have type specifiers and tag in tandem. */
         if(spec->types != 0 || spec->tdef_name != NULL) {
@@ -64,6 +75,10 @@ static mcir_type_id_t lower_decl_spec(
     }
     else if(spec->tdef_name != NULL) {
         const char *name = mcir_ctx_intern_cstr(ctx, spec->tdef_name);
+        // TODO: write this after implementing the typing system
+    }
+    else if(spec->types == TYPE_NONE) {
+        (void) lower_require_feature(ctx, STD_FEATURE_IMPLICIT_INT, spec->span);
 
     }
 
@@ -87,7 +102,7 @@ status_t lower_init_declarator(
 
 /* Lowers the declaration */
 static void lower_decl(mcir_ctx_t *restrict ctx, decl_t *restrict d) {
-    /* Ignore empty declaration. */
+    /* Ignore empty declarations. */
     if(d->kind == DECL_KIND_EMPTY) goto end;
 
     /* Function declaration. */
@@ -98,7 +113,7 @@ static void lower_decl(mcir_ctx_t *restrict ctx, decl_t *restrict d) {
 
     mcir_type_id_t type = lower_decl_spec(ctx, &d->declspec);
     /* Lower init declarators. */
-    for(int i = 0; i < (int) d->n; i++)
+    for(uint32_t i = 0; i < (uint32_t) d->n; i++)
         lower_init_declarator(ctx, d->as.init_decls, d->n);
 
 end:

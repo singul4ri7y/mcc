@@ -154,12 +154,13 @@ status_t driver(compile_ctx_t *restrict cctx) {
         death_completes_life("failed to create parser, abort.");
 
     mcir_ctx_t mctx = { 0 };
-    res = mcir_ctx_create(&mctx, &mcir_arena, &report);
+    res = mcir_ctx_create(&mctx, &mcir_arena, &report, cctx->flags.std);
     if(!STATUS_ISOK(res))
         death_completes_life("failed to create MCIR context, abort.");
 
     /* Holds the entire MCIR lowered and lightly checked from AST. Reset/init
-       happens during mcir_lower_mc_translation_unit() call. */
+       happens during mcir_lower_mc_translation_unit() call. Consider this as
+       the frontend to mcir_ctx_t. */
     mcir_t mcir = { 0 };
 
     /* Main compilation loop. */

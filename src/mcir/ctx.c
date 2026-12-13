@@ -158,7 +158,8 @@ void mcir_ctx_register_symbol(
 status_t mcir_ctx_create(
     mcir_ctx_t *restrict ctx,
     arena_t *restrict mcir_arena,
-    buffer_t *restrict report
+    buffer_t *restrict report,
+    std_t current_std
 ) {
     status_t res = STATUS_OK;
     if(ctx == NULL || mcir_arena == NULL || report == NULL) {
@@ -186,6 +187,7 @@ status_t mcir_ctx_create(
 
     ctx->arena = mcir_arena;
     ctx->report = report;
+    ctx->std = current_std;
 
 end:
     return res;

@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "status.h"
+#include "diag.h"
 
 
 /* Standard identifiers: basically `__STDC_VERSION__` values where one exists.
@@ -361,5 +362,12 @@ const std_feature_info_t *std_get_feature_info(std_feature_t feature);
 
 /* Query about feature status. */
 std_feature_status_t std_get_feature_status(std_t std, std_feature_t feature);
+
+/* Require feature error helper function. Returns true if the feature is
+   available. */
+bool std_require_feature(
+    std_t std, std_feature_t feature, span_id_t span,
+    buffer_t *restrict report, arena_t *restrict arena
+);
 
 #endif  /* MCC_STD_H */

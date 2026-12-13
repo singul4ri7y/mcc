@@ -353,7 +353,7 @@ end:
    formatted and uses the same variable argument list. */
 static inline void parser_diag(
     parser_t *restrict p,
-    diag_kind_t kind, int span_idx,
+    diag_kind_t kind, span_id_t span_idx,
     const char *s_fmt, const char *l_fmt, ...
 ) {
     /* No error reporting if we are panicking. */
@@ -395,7 +395,7 @@ end:
 /* Adds a follow-up diagnostic to previous diagnostic. */
 static inline void parser_diag_followup(
     parser_t *restrict p,
-    diag_kind_t kind, int span_idx,
+    diag_kind_t kind, span_id_t span_idx,
     const char *s_fmt, const char *l_fmt, ...
 ) {
     /* No error reporting if we are panicking. */
@@ -3041,6 +3041,7 @@ static void parse_enum_spec(parser_t *restrict p, tag_spec_t *restrict tag) {
     size_t count = 0;
     tag->items = buffer_retrieve(&items, &count);
     tag->nitems = (unsigned int) count;
+    tag->complete = true;
 
     if(items.count == 0) {
         parser_diag(p, DIAG_ERR, tag->span,

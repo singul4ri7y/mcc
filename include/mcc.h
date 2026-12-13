@@ -13,6 +13,12 @@
     __VA_ARGS__)
 #define fatal_error(...)    fatal_error_expansion_(__VA_ARGS__, 0)
 
+/* Invalid id. */
+#define noid    ((mcc_id_t) 0xFFFFFFFF)
+
+
+/* ID or index type. */
+typedef uint32_t mcc_id_t;
 
 /* A single processed source. C (or MatC) source for now. */
 typedef struct src {
