@@ -2,6 +2,7 @@
 #define MCC_AST_H
 
 #include "utils/buffer.h"
+#include "diag.h"
 #include <stdint.h>
 
 /* The target is to keep the structures as closely tied as possible. Hence,
@@ -24,14 +25,6 @@ typedef struct expr expr_t;
 
 /* ---- NODE & DECLARATIONS ---- */
 
-/* AST node kind. */
-typedef enum node_kind {
-    NODE_KIND_NONE,  /* invalid */
-    NODE_KIND_EXPR,  /* expressions */
-    NODE_KIND_STMT,  /* statements */
-    NODE_KIND_DECL   /* declarations */
-} node_kind_t;
-
 typedef enum initializer_kind {
     INIT_KIND_NONE,
     INIT_KIND_LIST,
@@ -47,7 +40,7 @@ typedef enum designator_kind {
 /* Represents { .x = 10 } or { [0] = 69 } */
 typedef struct designator {
     designator_kind_t kind;
-    int span;
+    span_id_t span;
     struct designator *next;  /* Reveresed linked list */
     union {
         const char *field;
@@ -56,13 +49,13 @@ typedef struct designator {
 } designator_t;
 
 typedef struct designation {
-    int span;
+    span_id_t span;
     designator_t *designator;
 } designation_t;
 
 typedef struct initializer {
-    unsigned int span : 30;
-    unsigned int kind : 2;
+    uint32_t span : 30;
+    uint32_t kind : 2;
     unsigned int nitems;  /* should have been inside union, using waste space */
 
     union {
@@ -72,7 +65,7 @@ typedef struct initializer {
 } initializer_t;
 
 struct init_item {
-    int span;
+    span_id_t span;
     initializer_t init;
     designation_t *designation;
 };
@@ -103,7 +96,7 @@ typedef enum func_spec {
 
 /* Flags to determine types used. */
 typedef enum types {
-    TYPE_NONE      = 0,    /* if no types are present in the decl. */
+    TYPE_NONE      = 0,       /* if no types are present in the decl. */
     TYPE_VOID      = 1 << 0,
     TYPE_CHAR      = 1 << 1,
     TYPE_SHORT     = 1 << 2,
@@ -127,22 +120,22 @@ enum tag_kind {
 };
 
 typedef struct tag_spec {
-    int span;
-    unsigned int kind : 4;
-    unsigned int has_name : 1;
-    unsigned int complete : 1;  /* true means not 'struct Foo bar;' */
-    unsigned int nitems : 26;
+    span_id_t span;
+    uint32_t kind : 4;
+    uint32_t has_name : 1;
+    uint32_t complete : 1;  /* true means not 'struct Foo bar;' */
+    uint32_t nitems : 26;
     const char *name;
     void *items;
 } tag_spec_t;
 
 /* Declaration specifier. */
 typedef struct decl_spec {
-    int span;
-    unsigned int storage : 5;
-    unsigned int type_quals : 3;
-    unsigned int func_spec : 2;
-    unsigned int types : 13;
+    span_id_t span;
+    uint32_t storage : 5;
+    uint32_t type_quals : 3;
+    uint32_t func_spec : 2;
+    uint32_t types : 13;
     tag_spec_t tag_spec;
     const char *tdef_name;  /* type name if the decl is a typedef. */
 } decl_spec_t;
@@ -150,7 +143,7 @@ typedef struct decl_spec {
 /* Represents a pointer or a series of pointers as linked list. */
 typedef struct pointer {
     struct pointer *next;
-    int span;
+    span_id_t span;
     type_quals_t quals;
 } pointer_t;
 
@@ -165,7 +158,7 @@ typedef enum direct_declarator_kind {
 } direct_declarator_kind_t;
 
 typedef struct declarator {
-    int span;
+    span_id_t span;
     pointer_t *ptr;
     direct_declarator_t *dd;
 } declarator_t;
@@ -175,7 +168,7 @@ struct direct_declarator {
     /* For chaining direct declarators, e.g. int a[10][20] has multiple dd. */
     direct_declarator_t *base;
     direct_declarator_kind_t kind;
-    int span;
+    span_id_t span;
 
     union {
         const char *ident;
@@ -183,8 +176,8 @@ struct direct_declarator {
 
         struct {
             type_quals_t quals;
-            unsigned int has_static : 1;
-            unsigned int has_vla : 1;  /* denoted using an asterisk '*' */
+            uint32_t has_static : 1;
+            uint32_t has_vla : 1;  /* denoted using an asterisk '*' */
             expr_t *size;
         } array;
 
@@ -206,7 +199,7 @@ typedef enum parameter_kind {
 
 struct parameter {
     parameter_kind_t kind;
-    int span;
+    span_id_t span;
     decl_spec_t decl_spec;
     declarator_t *declarator;
     initializer_t *intializer;
@@ -215,14 +208,14 @@ struct parameter {
 
 /* A single enumeration item. */
 typedef struct enum_item {
-    int span;
+    span_id_t span;
     const char *name;
     expr_t *value;
 } enum_item_t;
 
 /* A single struct/union field. */
 typedef struct struct_union_field {
-    int span;
+    span_id_t span;
     decl_spec_t spec;
     declarator_t *declarator;
     expr_t *bit_width;  /* constant expression */
@@ -230,7 +223,7 @@ typedef struct struct_union_field {
 
 /* Initialized declarator, aka declarator = intializer. */
 typedef struct init_declarator {
-    int span;
+    span_id_t span;
     declarator_t *declarator;
     initializer_t init;
 } init_declarator_t;
@@ -244,10 +237,9 @@ typedef enum decl_kind {
 
 /* Represents a single declaration. */
 typedef struct decl {
-    uint64_t node_kind : 2;
     uint64_t kind : 2;
     uint64_t span : 32;
-    uint64_t n : 28;  /* Used for both 'init_decls' and 'old_style_decl' buff */
+    uint64_t n : 30;  /* Used for both 'init_decls' and 'old_style_decl' buff */
     decl_spec_t declspec;
 
     union {
@@ -285,7 +277,6 @@ typedef enum stmt_kind {
 /* Represents a single statement. */
 struct stmt {
     uint64_t span : 32;
-    uint64_t node_kind : 8;
     uint64_t kind : 8;
 
     union {
@@ -320,7 +311,7 @@ struct block_item {
 /* ---- EXPRESSIONS ---- */
 
 typedef struct type_name {
-    int span;
+    span_id_t span;
     decl_spec_t spec;
     declarator_t *abstract_declarator;
 } type_name_t;
@@ -354,7 +345,7 @@ typedef enum string_ch_prefix {
 
 /* Literally a literal. */
 typedef struct literal {
-    int span;
+    span_id_t span;
     literal_kind_t kind;
 
     union {
@@ -460,9 +451,8 @@ typedef enum assign_kind {
 
 struct expr {
     uint64_t span : 32;
-    uint64_t node_kind : 2;
     uint64_t kind : 5;
-    uint64_t n : 25;  /* generally used to store number of items. */
+    uint64_t n : 27;  /* generally used to store number of items. */
 
     union {
         const char *ident;
@@ -480,7 +470,7 @@ struct expr {
         struct { expr_t *buffer; expr_t *idx; } index;
         /* Notice: for arguments, we are not using 'expr_t **'. */
         struct { expr_t *callee; expr_t *args; } call;
-        struct { expr_t *obj; const char *field; unsigned int arrow: 1; } member;
+        struct { expr_t *obj; const char *field; uint32_t arrow : 1; } member;
         struct { expr_t *lhs; expr_t *rhs; } comma;
         struct { expr_t *cond; expr_t *then; expr_t *otherwise; } conditional;
         struct { binary_kind_t kind; expr_t *lhs; expr_t *rhs; } binary;

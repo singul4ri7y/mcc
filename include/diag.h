@@ -12,6 +12,9 @@
 #define DIAG_SUMMARY_MAX_LENGTH    128
 #define DIAG_LABEL_MAX_LENGTH      64
 
+/* Indicates no span. */
+#define nospan    noid
+
 /* Terminal colors for niceties. */
 #define COLOR_HELP     "\x1b[1;32m"  /* green */
 #define COLOR_NOTE     "\x1b[1;36m"  /* cyan */
@@ -20,15 +23,37 @@
 #define COLOR_RESET    "\x1b[0m"     /* reset */
 #define COLOR_BOLD     "\x1b[1m"     /* bold font */
 
+/* Diagnostic types and codes. */
+#define DIAG_CODES(Z)                             \
+    Z(NONE,           0000U, "none_")             \
+    Z(GENERIC,        0001U, "generic")           \
+    Z(USUPPORTED,     0002U, "unsupported")       \
+    Z(STD_FEATURE,    0003U, "std-feature")       \
+\
+    /* Static analysis. */                        \
+    Z(BAD_SPECIFIERS, 1000U, "bad-specifiers")
+
+
+/* Diagnostic codes. */
+typedef enum diag_code {
+#define DIAG_CODE_ENUM_(en, _c, _s) DIAG_CODE_##en,
+    DIAG_CODES(DIAG_CODE_ENUM_)
+#undef DIAG_CODE_ENUM_
+
+    DIAG_CODE_COUNT_
+} diag_code_t;
 
 typedef enum diag_kind {
     DIAG_HELP,
     DIAG_NOTE,
     DIAG_WARN,
-    DIAG_ERR
+    DIAG_ERR,
+
+    DIAG_KIND_COUNT_
 } diag_kind_t;
 
 /* Location information and span. */
+typedef uint32_t span_id_t;
 typedef struct src_loc { uint64_t row : 24, col : 24, length : 16; } src_loc_t;
 typedef struct span { src_loc_t start, end; } span_t;
 
@@ -45,15 +70,15 @@ typedef struct diag {
     /* Single byte diag_kind_t + summary + '\0' + label + '\0'. */
     void *data;
     struct diag *next;  /* followup diagnostics */
-    int span;  /* index in the span table/buffer */
+    span_id_t span;     /* index in the span table/buffer */
+    diag_code_t code;   /* diagnostic warning/error code */
 } diag_t;
 
 /* Create and add diagnostic to report buffer. Formatting used in both summary
    and label using the same variable argument list. */
 status_t diag_add(
     buffer_t *restrict report, arena_t *restrict arena,
-    diag_kind_t kind,
-    int span,
+    diag_kind_t kind, span_id_t span, diag_code_t code,
     const char *s_fmt, const char *l_fmt,
     va_list va
 );
@@ -63,8 +88,7 @@ status_t diag_add(
    argument list. */
 status_t diag_followup(
     buffer_t *restrict report, arena_t *restrict arena,
-    diag_kind_t kind,
-    int span,
+    diag_kind_t kind, span_id_t span,
     const char *s_fmt, const char *l_fmt,
     va_list va
 );

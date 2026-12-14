@@ -51,7 +51,7 @@ static token_t error_token(
     va_list va;
     va_start(va, l_fmt);
     (void) diag_add(lx->report, lx->arena, DIAG_ERR, span_idx,
-        s_fmt, l_fmt, va);
+        DIAG_CODE_GENERIC, s_fmt, l_fmt, va);
     va_end(va);
 
 end:
@@ -127,7 +127,7 @@ static bool is_digit(const char ch) {
 static bool is_alpha(const char ch) {
     return (ch >= 'A' && ch <= 'Z') ||
            (ch >= 'a' && ch <= 'z') ||
-            ch == '$' || ch == '_';
+            ch == '_';
 }
 
 /* Skip whitespaces and comments. We do not need them in later stage. */
@@ -508,7 +508,8 @@ end:
 /* Scan all the possible tokens and store them in the provided buffers. */
 status_t lex_scan_tokens(
     lex_t *restrict lx,
-    buffer_t *restrict kind_buff, buffer_t *restrict rest_buff
+    buffer_t *restrict kind_buff, buffer_t *restrict rest_buff,
+    bool *restrict error_encountered
 ) {
     status_t res = STATUS_OK;
 
@@ -518,8 +519,12 @@ status_t lex_scan_tokens(
         token = lex_scan_token(lx);
         tk_t kind = token.kind;
         /* Ignore error tokens, as they are already reported in diagnostics. */
-        if(kind == TOKEN_ERROR)
+        if(kind == TOKEN_ERROR) {
+            if(error_encountered != NULL)
+                *error_encountered = true;
+
             continue;
+        }
 
         token_rest_t rest = { 0 };
         rest.start = (const char *) (uint64_t) token.start;

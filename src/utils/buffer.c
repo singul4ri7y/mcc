@@ -66,7 +66,7 @@ out:
 }
 
 /* Pushes a single element to the buffer. */
-status_t buffer_add(buffer_t *restrict buff, const void *data) {
+status_t buffer_add(buffer_t *restrict buff, const void *restrict data) {
     status_t res = STATUS_OK;
     NOARG(buff, res, out);
 
@@ -84,7 +84,7 @@ out:
 }
 
 /* Concatenates a NULL terminated buffer. NULL termination not added. */
-status_t buffer_concat(buffer_t *restrict buff, const void *data) {
+status_t buffer_concat(buffer_t *restrict buff, const void *restrict data) {
     status_t res = STATUS_OK;
     NOARG(buff, res, out);
 
@@ -108,7 +108,7 @@ out:
 
 /* Pushes list of elements to the buffer. */
 status_t buffer_append(
-    buffer_t *restrict buff, const void *data,
+    buffer_t *restrict buff, const void *restrict data,
     size_t count
 ) {
     status_t res = STATUS_OK;

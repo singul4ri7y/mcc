@@ -157,8 +157,12 @@ target_compile_definitions(mcc PRIVATE
 )
 
 # Unit Testing
-find_package(cmocka REQUIRED)
 option(UNIT_TESTING "Build unit tests" OFF)
+
+# cmocka is only required when UNIT_TESTING=ON
+if(UNIT_TESTING)
+    find_package(cmocka REQUIRED)
+endif()
 
 # Add tesing unit
 function(add_mcc_test TEST_FILE TEST_OUTPUT_DIR TEST_SOURCE_FILES)
@@ -203,7 +207,7 @@ function(add_mcc_test TEST_FILE TEST_OUTPUT_DIR TEST_SOURCE_FILES)
 
     add_test(
         NAME "${TEST_DIR}/${TEST_NAME}"
-        COMMAND "${TEST_OUTPUT_DIR}/${TEST_NAME}"
+        COMMAND "$<TARGET_FILE:${TEST_NAME}>"
     )
 endfunction()
 

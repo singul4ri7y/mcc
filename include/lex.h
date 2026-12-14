@@ -176,7 +176,8 @@ token_t lex_scan_token(lex_t *restrict lx);
 /* Scan all the possible tokens and store them in the provided buffers. */
 status_t lex_scan_tokens(
     lex_t *restrict lx,
-    buffer_t *restrict kind_buff, buffer_t *restrict rest_buff
+    buffer_t *restrict kind_buff, buffer_t *restrict rest_buff,
+    bool *restrict error_encountered
 );
 
 #endif  /* MCC_LEX_H */

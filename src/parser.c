@@ -8,6 +8,7 @@
 #include "diag.h"
 #include "lex.h"
 #include "mcc.h"
+#include "std.h"
 #include "status.h"
 #include "parser.h"
 #include "ast.h"
@@ -17,16 +18,11 @@
 
 /* Get the token kind at ith index. TK -> Token Kind, not to be confused with
    'tk' used as parameter/variable names throughout, which means 'token'. */
-#define TK(p, i)               (p->tk_kind[(int) (i)])
+#define TK(p, i)               ((p)->tk_kind[(int) (i)])
 /* Get token information at i'th index. */
-#define REST(p, i)             (&p->tk_rest[(int) (i)])
+#define REST(p, i)             (&(p)->tk_rest[(int) (i)])
 /* We might a failed construct, when underlying productions panics. */
-#define FAILED_CONSTRUCT(p)    (p->panic_mode)
-
-/* Invokes error when there is parser fatality. */
-#define parser_fatal_error(fmt, ...)    death_completes_life(COLOR_BOLD      \
-    __FILE__ " at %s() in line %d: " COLOR_RESET fmt, __func__, __LINE__,    \
-    ##__VA_ARGS__);
+#define FAILED_CONSTRUCT(p)    ((p)->panic_mode)
 
 
 typedef enum prec {
@@ -257,9 +253,9 @@ static bool match(parser_t *restrict p, tk_t expected) {
 }
 
 /* Create a span from a single token. Returns index of span buffer. Returns
-   -1 in case of fatal errors. */
-static inline int span_from(parser_t *restrict p, int tk) {
-    int res = -1;
+   nospan in case of fatal errors. */
+static inline span_id_t span_from(parser_t *restrict p, int tk) {
+    span_id_t res = nospan;
     if(tk < 0) goto end;
 
     span_t span = { 0 };
@@ -268,7 +264,7 @@ static inline int span_from(parser_t *restrict p, int tk) {
     /* Not being able to create span should be a fatal error because the AST
        will desynchronize with spans. */
     if(!STATUS_ISOK(buffer_add(p->spans, &span)))
-        parser_fatal_error("failed to create span");
+        fatal_error("failed to create span");
 
     res = p->spans->count - 1;
 
@@ -279,10 +275,13 @@ end:
 /* Combine two spans. */
 /* a = span from x -> y, b = span from i -> j, combining these two spans
    should yield x -> j. */
-static inline int span_combine(parser_t *restrict p, int a, int b) {
-    int res = -1;
-    if(a < 0 || b < 0) {
-        res = a >= 0 ? a : -1;
+static inline span_id_t span_combine(
+    parser_t *restrict p,
+    span_id_t a, span_id_t b
+) {
+    int res = nospan;
+    if(a == nospan || b == nospan) {
+        res = a != nospan ? a : nospan;
         goto end;
     }
 
@@ -296,29 +295,32 @@ end:
 }
 
 /* Extend the span to given token. */
-static inline int span_to(parser_t *restrict p, int span_idx, int tk) {
-    int res = -1;
-    if(span_idx < 0 || tk < 0) goto end;
+static inline span_id_t span_to(
+    parser_t *restrict p,
+    span_id_t id, int tk
+) {
+    int res = nospan;
+    if(id == nospan || tk < 0) goto end;
 
-    span_t *span = BUFFER_GET(p->spans, span_t, span_idx);
+    span_t *span = BUFFER_GET(p->spans, span_t, id);
     span->end = REST(p, tk)->loc;
-    res = span_idx;
+    res = id;
 
 end:
     return res;
 }
 
-static inline int span_dup(parser_t *restrict p, int span_idx) {
-    int res = -1;
-    if(span_idx < 0) goto end;
+static inline span_id_t span_dup(parser_t *restrict p, span_id_t id) {
+    int res = nospan;
+    if(id == nospan) goto end;
 
-    span_t *span = BUFFER_GET(p->spans, span_t, span_idx);
+    span_t *span = BUFFER_GET(p->spans, span_t, id);
     span_t dup;
     (void) memcpy(&dup, span, sizeof(span_t));
 
     /* Push to span buffer. */
     if(!STATUS_ISOK(buffer_add(p->spans, &dup)))
-        parser_fatal_error("failed to duplicate span");
+        fatal_error("failed to duplicate span");
 
     res = p->spans->count - 1;
 
@@ -327,14 +329,14 @@ end:
 }
 
 /* Creates and returns a new span for pointing inside a literal. */
-static inline int span_literal_introspect(
+static inline span_id_t span_literal_introspect(
     parser_t *restrict p,
-    int span_idx, int i, int length
+    span_id_t id, int i, int length
 ) {
-    int res = -1;
-    if(span_idx < 0) goto end;
+    int res = nospan;
+    if(id == nospan) goto end;
 
-    res = span_dup(p, span_idx);
+    res = span_dup(p, id);
     span_t *span = BUFFER_GET(p->spans, span_t, res);
 
     /* We are inside the literal. */
@@ -351,7 +353,7 @@ end:
    formatted and uses the same variable argument list. */
 static inline void parser_diag(
     parser_t *restrict p,
-    diag_kind_t kind, int span_idx,
+    diag_kind_t kind, span_id_t span_idx,
     const char *s_fmt, const char *l_fmt, ...
 ) {
     /* No error reporting if we are panicking. */
@@ -361,7 +363,8 @@ static inline void parser_diag(
     va_list va;
     va_start(va, l_fmt);
 
-    (void) diag_add(p->report, p->arena, kind, span_idx, s_fmt, l_fmt, va);
+    (void) diag_add(p->report, p->misc_arena, kind, span_idx, DIAG_CODE_GENERIC,
+        s_fmt, l_fmt, va);
     va_end(va);
 
 end:
@@ -381,7 +384,8 @@ static inline void parser_diag_tk(
     int span_idx = span_from(p, tk);
     va_list va;
     va_start(va, l_fmt);
-    (void) diag_add(p->report, p->arena, kind, span_idx, s_fmt, l_fmt, va);
+    (void) diag_add(p->report, p->misc_arena, kind, span_idx, DIAG_CODE_GENERIC,
+        s_fmt, l_fmt, va);
     va_end(va);
 
 end:
@@ -391,7 +395,7 @@ end:
 /* Adds a follow-up diagnostic to previous diagnostic. */
 static inline void parser_diag_followup(
     parser_t *restrict p,
-    diag_kind_t kind, int span_idx,
+    diag_kind_t kind, span_id_t span_idx,
     const char *s_fmt, const char *l_fmt, ...
 ) {
     /* No error reporting if we are panicking. */
@@ -401,7 +405,8 @@ static inline void parser_diag_followup(
     va_list va;
     va_start(va, l_fmt);
 
-    (void) diag_followup(p->report, p->arena, kind, span_idx, s_fmt, l_fmt, va);
+    (void) diag_followup(p->report, p->misc_arena, kind, span_idx, s_fmt, l_fmt,
+        va);
     va_end(va);
 
 end:
@@ -421,7 +426,8 @@ static inline void parser_diag_followup_tk(
     int span_idx = span_from(p, tk);
     va_list va;
     va_start(va, l_fmt);
-    (void) diag_followup(p->report, p->arena, kind, span_idx, s_fmt, l_fmt, va);
+    (void) diag_followup(p->report, p->misc_arena, kind, span_idx, s_fmt, l_fmt,
+        va);
     va_end(va);
 
 end:
@@ -735,14 +741,14 @@ static void scope_push(parser_t *restrict p) {
     map_t tdefs = { 0 };
     status_t stat = MAP_CREATE(&tdefs, int);
     if(!STATUS_ISOK(stat)) {
-        parser_fatal_error("failed to create scope; could not allocate "
+        fatal_error("failed to create scope; could not allocate "
                            "map to store typedef names");
     }
 
     /* Push scope. */
     stat = buffer_add(&p->scopes, &tdefs);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("failed to push scope to buffer");
+        fatal_error("failed to push scope to buffer");
 }
 
 /* Pop out a scope. Returns true on pop success. Generally when we leave
@@ -787,7 +793,7 @@ static void register_typedef_name(parser_t *restrict p, const char *name) {
     goto out;
 
 fatal:
-    parser_fatal_error("could not register typedef name");
+    fatal_error("could not register typedef name");
     /* unreachable. */
 
 out:
@@ -1030,7 +1036,7 @@ static void parse_type_name(parser_t *restrict p, type_name_t *restrict type) {
 /* Extracts and constructs arena allocated source string name from token. */
 static inline const char *extract_src(parser_t *restrict p, int tk) {
     const token_rest_t *rest = REST(p, tk);
-    return arena_strndup(p->arena, rest->start, rest->loc.length);
+    return arena_strndup(p->ast_arena, rest->start, rest->loc.length);
 }
 
 
@@ -1076,12 +1082,11 @@ static expr_t *create_expr(
     expr_kind_t kind,
     int span
 ) {
-    expr_t *ex = ARENA_NEW(p->arena, expr_t);
+    expr_t *ex = ARENA_NEW(p->ast_arena, expr_t);
     if(ex == NULL)
-        parser_fatal_error("failed to create expr structure");
+        fatal_error("failed to create expr structure");
 
     memset(ex, 0, sizeof(*ex));
-    ex->node_kind = NODE_KIND_EXPR;
     ex->span = span;
     ex->kind = kind;
 
@@ -1090,7 +1095,7 @@ static expr_t *create_expr(
 
 /* Returns a synthetic expression node of 1 (or true). */
 static inline expr_t *synthetic_one(parser_t *restrict p) {
-    expr_t *res = create_expr(p, EXPR_KIND_LITERAL, -1);
+    expr_t *res = create_expr(p, EXPR_KIND_LITERAL, nospan);
     res->as.literal = (literal_t) {
         .kind = LITERAL_KIND_INT,
         .as.integer = {
@@ -1100,7 +1105,7 @@ static inline expr_t *synthetic_one(parser_t *restrict p) {
             .overflow = false,
             .value = 1ULL
         },
-        .span = -1
+        .span = nospan
     };
     return res;
 }
@@ -1230,9 +1235,9 @@ static void parse_designation(
     designator_t *designator = NULL;
     /* Designation is a list of designators. */
     while(check(p, TOKEN_DOT) || check(p, TOKEN_LSQUARE)) {
-        designator_t *d = ARENA_NEW(p->arena, designator_t);
+        designator_t *d = ARENA_NEW(p->ast_arena, designator_t);
         if(!d)
-            parser_fatal_error("failed to allocate memory to store designator");
+            fatal_error("failed to allocate memory to store designator");
 
         parse_single_designator(p, d);
         if(FAILED_CONSTRUCT(p)) {
@@ -1306,7 +1311,7 @@ static void parse_initializer(
     buffer_t items = { 0 };
     status_t stat = BUFFER_CREATE(&items, init_item_t);
     if(!STATUS_ISOK(stat)) {
-        parser_fatal_error("failed to create buffer to store initializer list "
+        fatal_error("failed to create buffer to store initializer list "
             "items");
     }
 
@@ -1316,9 +1321,9 @@ static void parse_initializer(
         item.span = span_from(p, peek(p));
         /* Parse designation for the initializer list. */
         if(check(p, TOKEN_LSQUARE) || check(p, TOKEN_DOT)) {
-            item.designation = ARENA_NEW(p->arena, designation_t);
+            item.designation = ARENA_NEW(p->ast_arena, designation_t);
             if(item.designation == NULL) {
-                parser_fatal_error("failed to allocate memory to store "
+                fatal_error("failed to allocate memory to store "
                     "designation");
             }
 
@@ -1345,7 +1350,7 @@ static void parse_initializer(
 
         stat = buffer_add(&items, &item);
         if(!STATUS_ISOK(stat)) {
-            parser_fatal_error("failed to push initializer list item "
+            fatal_error("failed to push initializer list item "
                                "to buffer");
         }
 
@@ -1367,15 +1372,22 @@ static void parse_initializer(
             "missing closing '}' here");
     }
 
-    stat = buffer_arena_migrate(&items, p->arena);
+    stat = buffer_arena_migrate(&items, p->ast_arena);
     if(!STATUS_ISOK(stat)) {
-        parser_fatal_error("failed to migrate initializer list arena "
+        fatal_error("failed to migrate initializer list arena "
                            "to buffer");
     }
 
     size_t count = 0;
     init->as.items = buffer_retrieve(&items, &count);
     init->nitems = (unsigned int) count;
+
+    // TODO: Add C23 support here (later).
+    if(p->std != STD_MC27) {
+        parser_diag(p, DIAG_ERR, init->span,
+            "empty initializer is strict MC27 and C23 feature",
+            "use emtpy intializer e.g. { 0 } instead if intended");
+    }
 
 end:
     return;
@@ -1655,9 +1667,9 @@ static expr_t *p_lit_num(parser_t *restrict p) {
 
     /* To store non-digit separated number. */
     int count = 0;
-    char *non_digit_separated_num = ARENA_NEW_N(p->arena, char, length + 1);
+    char *non_digit_separated_num = ARENA_NEW_N(p->ast_arena, char, length + 1);
     if(non_digit_separated_num == NULL)
-        parser_fatal_error("failed to allocate memory for number buffer");
+        fatal_error("failed to allocate memory for number buffer");
 
     /* Greater than this means we might be in suffix land of number. */
     int suffix_zone_length = length - MAX_NUMBER_SUFFIX_LENGTH;
@@ -1950,7 +1962,7 @@ process_int:
             "integer constant out of range",
             "use an integer constant within limits"
         );
-        parser_diag_followup(p, DIAG_HELP, -1,
+        parser_diag_followup(p, DIAG_HELP, nospan,
             "take a peek at numerical limits in <limits.h> for desired "
             "integer width", NULL);
         goto end;
@@ -1970,7 +1982,7 @@ end:
     return res;
 }
 
-/* Returns literal prefix while populating start and end string pionter. */
+/* Returns literal prefix while populating 'start' and 'end' string pointer. */
 static string_ch_prefix_t string_ch_literal_bounds(
     parser_t *restrict p,
     const token_rest_t *rest,
@@ -2234,9 +2246,9 @@ static expr_t *p_lit_str(parser_t *restrict p) {
     int elem_size = (prefix == STRING_CH_PREFIX_WIDE) ?
         sizeof(uint32_t) :
         sizeof(char);
-    uint8_t *bytes = arena_calloc(p->arena, total_length, elem_size, 8);
+    uint8_t *bytes = arena_calloc(p->ast_arena, total_length, elem_size, 8);
     if(bytes == NULL)
-        parser_fatal_error("failed to allocate string buffer in arena");
+        fatal_error("failed to allocate string buffer in arena");
 
     /* Now process the string(s). */
     int count = 0;
@@ -2382,7 +2394,7 @@ static expr_t *i_call(parser_t *restrict p, expr_t *restrict callee) {
     buffer_t args;
     status_t stat = BUFFER_CREATE(&args, expr_t);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("failed to create buffer for call arguments");
+        fatal_error("failed to create buffer for call arguments");
 
     do {
         if(!start_of_expression(p)) {
@@ -2402,14 +2414,14 @@ static expr_t *i_call(parser_t *restrict p, expr_t *restrict callee) {
            'expr_t *'. */
         stat = buffer_add(&args, arg);
         if(!STATUS_ISOK(stat))
-            parser_fatal_error("failed to push call arguments to buffer");
+            fatal_error("failed to push call arguments to buffer");
 
         res->span = span_combine(p, res->span, arg->span);
     } while(match(p, TOKEN_COMMA));
 
-    stat = buffer_arena_migrate(&args, p->arena);
+    stat = buffer_arena_migrate(&args, p->ast_arena);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("failed to migrate call argument buffer to arena");
+        fatal_error("failed to migrate call argument buffer to arena");
 
     size_t count = 0;
     res->as.call.args = (expr_t *) buffer_retrieve(&args, &count);
@@ -2663,7 +2675,7 @@ static expr_t *pratt_driver(parser_t *restrict p, prec_t precedence) {
 
         infix_fn infix = rule->infix;
         if(!infix) {
-            parser_fatal_error("invalid infix precedence or callback, otherwise"
+            fatal_error("invalid infix precedence or callback, otherwise"
                                "this wasn't supposed to happen, abort.");
         }
         lhs = infix(p, lhs);
@@ -2744,7 +2756,7 @@ parse_single_param:  /* equivalent of do {} while(!check(p, TOKEN_RPAREN)); */
 
         stat = buffer_add(param_buff, &param);
         if(!STATUS_ISOK(stat))
-            parser_fatal_error("failed to push variadic parameter to buffer");
+            fatal_error("failed to push variadic parameter to buffer");
 
         goto comma;  /* continue */
     }
@@ -2809,9 +2821,9 @@ parse_single_param:  /* equivalent of do {} while(!check(p, TOKEN_RPAREN)); */
             goto push;
         }
 
-        initializer_t *init = ARENA_NEW(p->arena, initializer_t);
+        initializer_t *init = ARENA_NEW(p->ast_arena, initializer_t);
         if(init == NULL) {
-            parser_fatal_error("failed to allocate initializer structure for"
+            fatal_error("failed to allocate initializer structure for"
                                "parameter intializer");
         }
         parse_initializer(p, init);
@@ -2835,7 +2847,7 @@ push:
     /* Push parameter to the list. */
     stat = buffer_add(param_buff, &param);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("failed to push parameter to buffer");
+        fatal_error("failed to push parameter to buffer");
 
     goto comma;
 
@@ -2849,7 +2861,7 @@ comma:
     bool rparen = check(p, TOKEN_RPAREN);
 
     if(comma && rparen) {
-        parser_diag_tk(p, DIAG_WARN, prev(p),
+        parser_diag_tk(p, p->std == STD_MC27 ? DIAG_WARN : DIAG_ERR, prev(p),
             "extra ',' at the end of parameter declaration",
             "remove ',' or add another parameter");
     }
@@ -2902,7 +2914,7 @@ static void parse_kr_parameter_declarations(
             /* Push parameter to the list. */
             status_t stat = buffer_add(old_style_buff, &param);
             if(!STATUS_ISOK(stat)) {
-                parser_fatal_error("failed to push K&R parameter declaration "
+                fatal_error("failed to push K&R parameter declaration "
                                    "to buffer");
             }
         } while(match(p, TOKEN_COMMA));
@@ -2942,7 +2954,7 @@ static void parse_kr_parameter_identifiers(
 
         status_t stat = buffer_add(param_buff, &param);
         if(!STATUS_ISOK(stat))
-            parser_fatal_error("could not push K&R parameter name to buffer");
+            fatal_error("could not push K&R parameter name to buffer");
     } while(match(p, TOKEN_COMMA) && !check(p, TOKEN_RPAREN));
 }
 
@@ -2971,7 +2983,7 @@ static void parse_enum_spec(parser_t *restrict p, tag_spec_t *restrict tag) {
     buffer_t items = { 0 };
     status_t stat = BUFFER_CREATE(&items, enum_item_t);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("failed to create buffer to store enumerators");
+        fatal_error("failed to create buffer to store enumerators");
 
     while(!check(p, TOKEN_RBRACE) && !is_at_end(p)) {
         enum_item_t item = { 0 };
@@ -3005,7 +3017,7 @@ static void parse_enum_spec(parser_t *restrict p, tag_spec_t *restrict tag) {
 
         stat = buffer_add(&items, &item);
         if(!STATUS_ISOK(stat))
-            parser_fatal_error("failed to push enumerator to buffer");
+            fatal_error("failed to push enumerator to buffer");
 
         /* Final comma at the end is perfectly valid syntax. */
         if(!match(p, TOKEN_COMMA) && !check(p, TOKEN_RBRACE)) {
@@ -3022,13 +3034,14 @@ static void parse_enum_spec(parser_t *restrict p, tag_spec_t *restrict tag) {
         tag->span = span_to(p, tag->span, last);
 
     /* Migrate to arena. */
-    stat = buffer_arena_migrate(&items, p->arena);
+    stat = buffer_arena_migrate(&items, p->ast_arena);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("failed to migrate enumerator buffer to arena");
+        fatal_error("failed to migrate enumerator buffer to arena");
 
     size_t count = 0;
     tag->items = buffer_retrieve(&items, &count);
     tag->nitems = (unsigned int) count;
+    tag->complete = true;
 
     if(items.count == 0) {
         parser_diag(p, DIAG_ERR, tag->span,
@@ -3072,7 +3085,7 @@ static void parse_struct_or_union_spec(
     buffer_t items = { 0 };
     status_t stat = BUFFER_CREATE(&items, struct_union_field_t);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("failed to create buffer to store %s members", kind);
+        fatal_error("failed to create buffer to store %s members", kind);
 
     bool semi = false;
     while(!check(p, TOKEN_RBRACE) && !is_at_end(p)) {
@@ -3122,12 +3135,6 @@ static void parse_struct_or_union_spec(
                 }
             }
 
-            /* For diagnostic purposes, store span location of where the
-               declarator is missing. */
-            int no_declarator_span = field.declarator == NULL ?
-                span_from(p, peek(p)) :
-                -1;
-
             bool colon = match(p, TOKEN_COLON);
             /* Override "expected expression" error from
                parse_constant_expression() call. */
@@ -3144,22 +3151,10 @@ static void parse_struct_or_union_spec(
                 }
             }
 
-            /* Struct/Union members must have non-abstract declarators. */
-            if(field.declarator == NULL || field.declarator->dd == NULL) {
-                parser_diag(p, DIAG_ERR, field.span,
-                    "%s member declaration should not be abstract",
-                    "add a direct declarator here", kind);
-                parser_diag_followup(p, DIAG_HELP, no_declarator_span,
-                    "insert an identifier or '(' followed by a declarator",
-                    "e.g. 'foo' or '(*bar)'");
-            }
-            /* Ignore member if there is no declarator. */
-            else {
-                stat = buffer_add(&items, &field);
-                if(!STATUS_ISOK(stat)) {
-                    parser_fatal_error("failed to push %s field item to buffer",
-                        kind);
-                }
+            stat = buffer_add(&items, &field);
+            if(!STATUS_ISOK(stat)) {
+                fatal_error("failed to push %s field item to buffer",
+                    kind);
             }
 
             bool comma = match(p, TOKEN_COMMA);
@@ -3209,9 +3204,9 @@ field_skip:
     tag->complete = true;
 
     /* Migrate to arena. */
-    stat = buffer_arena_migrate(&items, p->arena);
+    stat = buffer_arena_migrate(&items, p->ast_arena);
     if(!STATUS_ISOK(stat)) {
-        parser_fatal_error("failed to migrate %s member buffer to arena",
+        fatal_error("failed to migrate %s member buffer to arena",
             kind);
     }
 
@@ -3392,9 +3387,9 @@ end:
 static pointer_t *parse_pointer(parser_t *restrict p) {
     pointer_t *head = NULL, *tail = NULL;
     while(match(p, TOKEN_ASTERISK)) {
-        pointer_t *ptr = ARENA_NEW(p->arena, pointer_t);
+        pointer_t *ptr = ARENA_NEW(p->ast_arena, pointer_t);
         if (!ptr) {
-            parser_fatal_error("could not create pointer_t struct, failed to "
+            fatal_error("could not create pointer_t struct, failed to "
                                "parse pointers");
         }
 
@@ -3420,7 +3415,7 @@ static pointer_t *parse_pointer(parser_t *restrict p) {
             kind = TK(p, peek(p));
         }
 
-        if(tail) tail->next = ptr;
+        if(tail) { tail->next = ptr; tail = ptr; }
         /* Initialize linked list. */
         else { head = ptr, tail = ptr; }
     }
@@ -3434,16 +3429,16 @@ static direct_declarator_t *wrap_direct_declarator(
     direct_declarator_kind_t kind,
     int first
 ) {
-    direct_declarator_t *dd = ARENA_NEW(p->arena, direct_declarator_t);
+    direct_declarator_t *dd = ARENA_NEW(p->ast_arena, direct_declarator_t);
     if(dd == NULL) {
-        parser_fatal_error("could not create direct_declarator_t struct, "
+        fatal_error("could not create direct_declarator_t struct, "
                            "failed to parse direct declarator");
     }
 
     memset(dd, 0, sizeof(*dd));
     dd->kind = kind;
     dd->base = base;
-    dd->span = (first < 0) ? -1 : span_from(p, first);
+    dd->span = (first < 0) ? nospan : span_from(p, first);
     return dd;
 }
 
@@ -3550,7 +3545,7 @@ dd_loop:  /* while(true) {  }, but much cleaner with gotos. */
         buffer_t params = { 0 };
         status_t stat = BUFFER_CREATE(&params, parameter_t);
         if(!STATUS_ISOK(stat)) {
-            parser_fatal_error("could not create buffer to store "
+            fatal_error("could not create buffer to store "
                 "parameters");
         }
 
@@ -3582,9 +3577,9 @@ dd_loop:  /* while(true) {  }, but much cleaner with gotos. */
         } else res->span = span_to(p, res->span, right);
 
         /* Arena migrate parameter buffer. */
-        stat = buffer_arena_migrate(&params, p->arena);
+        stat = buffer_arena_migrate(&params, p->ast_arena);
         if(!STATUS_ISOK(stat))
-            parser_fatal_error("could not migrate parameter buffer to arena");
+            fatal_error("could not migrate parameter buffer to arena");
 
         size_t count = 0;
         res->as.func.params = buffer_retrieve(&params, &count);
@@ -3667,13 +3662,13 @@ static declarator_t *parse_declarator(parser_t *restrict p, bool is_daddy) {
 
     declarator_t *res = NULL;
     if(ptr != NULL || dd != NULL) {
-        res = ARENA_NEW(p->arena, declarator_t);
+        res = ARENA_NEW(p->ast_arena, declarator_t);
         if(res == NULL)
-            parser_fatal_error("could not allocate memory to store declarator");
+            fatal_error("could not allocate memory to store declarator");
 
-        res->span = (ptr != NULL) ? span_dup(p, ptr->span) : -1;
+        res->span = (ptr != NULL) ? span_dup(p, ptr->span) : nospan;
         if(dd != NULL) {
-            res->span = (res->span < 0) ?
+            res->span = (res->span == nospan) ?
                 span_dup(p, dd->span) :
                 span_combine(p, res->span, dd->span);
         }
@@ -3686,16 +3681,19 @@ static declarator_t *parse_declarator(parser_t *restrict p, bool is_daddy) {
 }
 
 /* Creates a new decl structure. */
-static void init_declaration(decl_t *restrict d, decl_kind_t kind, int span) {
+static void init_declaration(
+    decl_t *restrict d,
+    decl_kind_t kind, span_id_t span
+) {
     memset(d, 0, sizeof(*d));
     /* Node specific fields. */
-    d->node_kind = NODE_KIND_DECL;
     d->span = span;
     d->kind = kind;
 }
 
 /* Check if the external declaration is function candidate. If it is, transform
-   the declaration. */
+   the declaration. Returns candidacy status: <0 -> some error happened, 0 ->
+   not a function candidate, >0 -> function candidate. */
 static int function_declaration_candidate(
     parser_t *restrict p,
     decl_t *restrict d,
@@ -3848,8 +3846,14 @@ static void parse_declaration(
     if(check(p, TOKEN_SEMICOLON)) {
         d->kind = DECL_KIND_EMPTY;
 
-        /* Warn about empty declaration decl specs except tags. */
-        if(spec.tag_spec.kind != TAG_KIND_NONE) goto type_decl_candidacy;
+        /* Warn about empty declaration decl specs except tags. Report if we
+           qualifiers alongside with a tag. */
+        if(
+            spec.tag_spec.kind != TAG_KIND_NONE &&
+            spec.storage == 0 && spec.types == 0 &&
+            spec.type_quals == 0 && spec.tdef_name == NULL
+        ) goto type_decl_candidacy;
+
         const char *plural = decl_spec_consumed > 0 ? "s" : "";
         parser_diag(p, DIAG_WARN, spec.span,
             "declaration specifier%s in empty declaration have no effect",
@@ -3864,7 +3868,7 @@ static void parse_declaration(
 
     status_t stat = BUFFER_CREATE(&init_decls, init_declarator_t);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("could not create buffer to store init declarators");
+        fatal_error("could not create buffer to store init declarators");
 
     /* Check whether we got start of any declarators. */
     if(!start_of_declarator(p, peek(p), false)) {
@@ -3923,7 +3927,7 @@ static void parse_declaration(
         /* Push. */
         stat = buffer_add(&init_decls, &init_decl);
         if(!STATUS_ISOK(stat))
-            parser_fatal_error("could not push init declarator to buffer");
+            fatal_error("could not push init declarator to buffer");
 
         d->span = span_combine(p, d->span, init_decl.span);
         if(check(p, TOKEN_COMMA)) last_comma = peek(p);
@@ -3931,9 +3935,9 @@ static void parse_declaration(
 
 migrate_and_extract:
     /* Migrate buffer to arena. */
-    stat = buffer_arena_migrate(&init_decls, p->arena);
+    stat = buffer_arena_migrate(&init_decls, p->ast_arena);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("could not migrate init declarator buffer to arena");
+        fatal_error("could not migrate init declarator buffer to arena");
 
     /* Now that our buffer is almost constant, retrieve the raw pointer. */
     size_t count = 0;
@@ -3983,8 +3987,11 @@ type_decl_candidacy:
         goto out;
     }
 
-    /* Register typedef declarations. */
-    if(d->kind != DECL_KIND_FUNC && (spec.storage & STORAGE_CLASS_TYPEDEF) != 0)
+    /* Register typedef declarations. Typedefs can't have any other storage
+       classes. */
+    bool is_valid_typedef = (spec.storage & (spec.storage - 1)) &&
+        spec.storage == STORAGE_CLASS_TYPEDEF;
+    if(d->kind != DECL_KIND_FUNC && is_valid_typedef)
         register_typedef_names(p, &init_decls);
 
 out:
@@ -4026,17 +4033,16 @@ end:
 
 /* Helper function to create a stmt_t structure in arena. */
 static stmt_t *create_stmt(parser_t *restrict p) {
-    stmt_t *s = ARENA_NEW(p->arena, stmt_t);
+    stmt_t *s = ARENA_NEW(p->ast_arena, stmt_t);
     if(s == NULL)
-        parser_fatal_error("failed to allocate stmt_t struct");
+        fatal_error("failed to allocate stmt_t struct");
     return s;
 }
 
 /* Initialize a statement structure. */
-static void init_stmt(stmt_t *restrict s, stmt_kind_t kind, int span) {
+static void init_stmt(stmt_t *restrict s, stmt_kind_t kind, span_id_t span) {
     memset(s, 0, sizeof(*s));
     /* Node fields. */
-    s->node_kind = NODE_KIND_STMT;
     s->span = span;
     s->kind = kind;
 }
@@ -4067,7 +4073,7 @@ static void push_block_item_decl(buffer_t *restrict b, decl_t *restrict d) {
 
     status_t stat = buffer_add(b, &block);
     if(!STATUS_ISOK(stat)) {
-        parser_fatal_error("could not push declaration to block buffer in "
+        fatal_error("could not push declaration to block buffer in "
             "block statement");
     }
 }
@@ -4079,7 +4085,7 @@ static void push_block_item_stmt(buffer_t *restrict b, stmt_t *restrict st) {
 
     status_t stat = buffer_add(b, &block);
     if(!STATUS_ISOK(stat)) {
-        parser_fatal_error("could not push statement to block buffer in block "
+        fatal_error("could not push statement to block buffer in block "
             "statement");
     }
 }
@@ -4434,7 +4440,7 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
            (or expression) and the while loop. */
         stat = BUFFER_CREATE(&outer_items, block_item_t);
         if(!STATUS_ISOK(stat)) {
-            parser_fatal_error("failed to create buffer for outer block in "
+            fatal_error("failed to create buffer for outer block in "
                                "'for' loop syntactic desugaring");
         }
 
@@ -4533,11 +4539,11 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
         /* Desugaring. */
         /* Inner block and items for while loop. */
         stmt_t *inner_block = create_stmt(p);
-        init_stmt(inner_block, STMT_KIND_BLOCK, -1);
+        init_stmt(inner_block, STMT_KIND_BLOCK, nospan);
 
         stat = BUFFER_CREATE(&inner_items, block_item_t);
         if(!STATUS_ISOK(stat)) {
-            parser_fatal_error("failed to create buffer for inner block in "
+            fatal_error("failed to create buffer for inner block in "
                                "'for' loop syntactic desugaring");
         }
 
@@ -4545,24 +4551,24 @@ static void parse_statement(parser_t *restrict p, stmt_t *restrict s) {
         push_block_item_stmt(&inner_items, &step);  /* step */
 
         /* Migrate and retrieve while loop block. */
-        stat = buffer_arena_migrate(&inner_items, p->arena);
+        stat = buffer_arena_migrate(&inner_items, p->ast_arena);
         if(!STATUS_ISOK(stat)) {
-            parser_fatal_error("failed to migrate inner block items buffer "
+            fatal_error("failed to migrate inner block items buffer "
                                "during 'for' loop syntactic desugaring");
         }
         inner_block->as.block_stmt.blocks = (block_item_t *) buffer_retrieve(
             &inner_items, &inner_block->as.block_stmt.nblocks);
 
         /* Prepare inner while loop. */
-        init_stmt(&while_stmt, STMT_KIND_WHILE, -1);
+        init_stmt(&while_stmt, STMT_KIND_WHILE, nospan);
         while_stmt.as.while_stmt.cond = expr;
         while_stmt.as.while_stmt.loop = inner_block;
 
         push_block_item_stmt(&outer_items, &while_stmt);
         /* Migrate and retrieve outer block. */
-        stat = buffer_arena_migrate(&outer_items, p->arena);
+        stat = buffer_arena_migrate(&outer_items, p->ast_arena);
         if(!STATUS_ISOK(stat)) {
-            parser_fatal_error("failed to migrate inner block items buffer "
+            fatal_error("failed to migrate inner block items buffer "
                                "during 'for' loop syntactic desugaring");
         }
         /* Use the block statement data-structure to store the desugared
@@ -4666,7 +4672,7 @@ static void parse_block_statement(
     buffer_t blocks;
     status_t stat = BUFFER_CREATE(&blocks, block_item_t);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("could not create buffer for block statement");
+        fatal_error("could not create buffer for block statement");
 
     if(manage_scope) scope_push(p);
 
@@ -4708,9 +4714,9 @@ static void parse_block_statement(
     s->span = span_to(p, s->span, right);
     if(manage_scope) scope_pop(p);
 
-    stat = buffer_arena_migrate(&blocks, p->arena);
+    stat = buffer_arena_migrate(&blocks, p->ast_arena);
     if(!STATUS_ISOK(stat))
-        parser_fatal_error("failed to migrate block statement buffer to arena");
+        fatal_error("failed to migrate block statement buffer to arena");
 
     s->as.block_stmt.blocks = (block_item_t *) buffer_retrieve(&blocks,
         &s->as.block_stmt.nblocks);
@@ -4750,7 +4756,7 @@ static void parse_external_declaration(
         buffer_t old_style_param_buff;
         status_t stat = BUFFER_CREATE(&old_style_param_buff, parameter_t);
         if(!STATUS_ISOK(stat)) {
-            parser_fatal_error("failed to create buffer to store K&R style"
+            fatal_error("failed to create buffer to store K&R style"
                                "parameter declarations");
         }
 
@@ -4760,9 +4766,9 @@ static void parse_external_declaration(
                 (tk_t) 0x00  /* NULL */ });
         }
 
-        stat = buffer_arena_migrate(&old_style_param_buff, p->arena);
+        stat = buffer_arena_migrate(&old_style_param_buff, p->ast_arena);
         if(!STATUS_ISOK(stat)) {
-            parser_fatal_error("failed to migrate K&R parameter declaration "
+            fatal_error("failed to migrate K&R parameter declaration "
                                "buffer to arena");
         }
 
@@ -4779,9 +4785,9 @@ static void parse_external_declaration(
         stmt_t stmt = { 0 };  /* do nothing with it */
         stmt_t *body = NULL;
         if(d->kind == DECL_KIND_FUNC) {
-            body = ARENA_NEW(p->arena, stmt_t);
+            body = ARENA_NEW(p->ast_arena, stmt_t);
             if(body == NULL) {
-                parser_fatal_error("failed to allocate memory to store "
+                fatal_error("failed to allocate memory to store "
                                    "function body");
             }
 
@@ -4802,19 +4808,21 @@ end:
 status_t parser_create(
     parser_t *restrict p,
     compile_ctx_t *restrict cctx,
-    arena_t *restrict arena
+    arena_t *restrict ast_arena,
+    arena_t *restrict misc_arena
 ) {
     status_t res = STATUS_OK;
     if(p == NULL) { res = STATUS_INVARG; goto out; }
 
     memset(p, 0, sizeof(*p));
-    p->arena = arena;
+    p->ast_arena = ast_arena;
+    p->misc_arena = misc_arena;
     p->std = cctx->flags.std;
 
     /* Initialize scopes. */
     res = BUFFER_CREATE(&p->scopes, map_t);  /* stores hash map of typedefs */
     if(!STATUS_ISOK(res))
-        parser_fatal_error("could not allocate buffer to store scopes");
+        fatal_error("could not allocate buffer to store scopes");
 
 out:
     return res;
@@ -4841,35 +4849,40 @@ status_t parser_reload(
     buffer_t tk_kind_buff = { 0 };
     res = BUFFER_CREATE(&tk_kind_buff, tk_t);
     if(!STATUS_ISOK(res))
-        parser_fatal_error("could not allocate buffer to store token kinds");
+        fatal_error("could not allocate buffer to store token kinds");
 
     buffer_t tk_rest_buff = { 0 };
     res = BUFFER_CREATE(&tk_rest_buff, token_rest_t);
     if(!STATUS_ISOK(res)) {
         buffer_release(&tk_kind_buff);
-        parser_fatal_error("could not allocate buffer to store token "
+        fatal_error("could not allocate buffer to store token "
             "information");
     }
 
     lex_t lex = { 0 };
-    res = lex_create(&lex, spans, report, p->arena, source);
+    res = lex_create(&lex, spans, report, p->misc_arena, source);
     if(!STATUS_ISOK(res)) {
         /* Cleaup. */
         buffer_release(&tk_kind_buff);
         buffer_release(&tk_rest_buff);
 
-        parser_fatal_error("could not initiate lexical analysis");
+        fatal_error("could not initiate lexical analysis");
     }
 
     /* Now scan all the possible tokens. */
-    res = lex_scan_tokens(&lex, &tk_kind_buff, &tk_rest_buff);
+    bool error_token_encountered = false;
+    res = lex_scan_tokens(&lex, &tk_kind_buff, &tk_rest_buff,
+        &error_token_encountered);
     if(!STATUS_ISOK(res)) {
         /* Cleaup. */
         buffer_release(&tk_kind_buff);
         buffer_release(&tk_rest_buff);
 
-        parser_fatal_error("could not scan tokens from lexical analyzer");
+        fatal_error("could not scan tokens from lexical analyzer");
     }
+
+    /* If we encountered error token, we should have a parse error. */
+    p->had_error = error_token_encountered;
 
     /* Extract buffers and store raw pointers, as a lot of buffers are freeze
        at this point. */
@@ -4916,13 +4929,13 @@ status_t parse_mc_translation_unit(
 
         res = buffer_add(decls, &d);
         if(!STATUS_ISOK(res)) {
-            parser_fatal_error("could not push external declaration node to "
+            fatal_error("could not push external declaration node to "
                 "buffer");
         }
     }
 
     if(decls->count == 0) {
-        parser_diag(p, DIAG_WARN, -1,
+        parser_diag(p, DIAG_WARN, nospan,
             "ISO C standard forbids empty translation unit", NULL);
     }
 
