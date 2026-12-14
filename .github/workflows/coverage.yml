@@ -76,6 +76,14 @@ jobs:
           CURRENT_OUTCOME: ${{ steps.measure.outcome }}
         run: python3 current/.github/coverage/report.py >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Report unavailable coverage
+        if: failure() && github.event_name == 'pull_request' && hashFiles('metrics.json') == ''
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "Coverage unavailable. Check the failed step in this run." >> "$GITHUB_STEP_SUMMARY"
+          printf '{"number":%s,"unavailable":true}\n' "$PR_NUMBER" > metrics.json
+
       - uses: actions/upload-artifact@v7
         if: "!cancelled() && github.event_name == 'pull_request' && hashFiles('metrics.json') != ''"
         with:

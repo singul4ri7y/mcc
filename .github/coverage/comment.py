@@ -68,6 +68,27 @@ def publish(run, data):
             or pr["base"]["ref"] != "main"):
         return
 
+    endpoint = f"issues/{number}/comments"
+    pages = api(endpoint, "--paginate", "--slurp")
+    previous = next((c for page in pages for c in page
+                     if (c.get("user") or {}).get("login") == "github-actions[bot]"
+                     and (c.get("body") or "").startswith(MARKER)), None)
+    if data.get("unavailable") is True:
+        if run["conclusion"] != "failure" or not (previous or head["ref"].startswith("tests/")):
+            return
+        body = MARKER + "\n## Code coverage\n\n⚠️ Coverage unavailable. Check the failed workflow step."
+    else:
+        body = render(data, head["ref"], previous)
+        if not body:
+            return
+    body += f"\n\n[Coverage run and reports]({run['html_url']}) · `{head['sha'][:7]}`"
+    if previous:
+        api(f"issues/comments/{previous['id']}", "-X", "PATCH", "-f", f"body={body}")
+    else:
+        api(endpoint, "-X", "POST", "-f", f"body={body}")
+
+
+def render(data, branch, previous):
     current, base, patch = data["current"], data["base"], data["patch"]
     for key in METRICS:
         validate(current[key])
@@ -77,12 +98,7 @@ def publish(run, data):
         raise ValueError("Invalid test status")
     missed = patch[1] - patch[0]
     validate_missing(data["missing"], missed)
-    endpoint = f"issues/{number}/comments"
-    pages = api(endpoint, "--paginate", "--slurp")
-    previous = next((c for page in pages for c in page
-                     if (c.get("user") or {}).get("login") == "github-actions[bot]"
-                     and (c.get("body") or "").startswith(MARKER)), None)
-    if not should_comment(head["ref"], current, base, patch) and not previous:
+    if not should_comment(branch, current, base, patch) and not previous:
         return
 
     body = MARKER + "\n" + table(current, base, patch)
@@ -91,11 +107,7 @@ def publish(run, data):
         body += "\n\nBase coverage unavailable."
     if data["current_failed"]:
         body += "\n\n⚠️ PR coverage run failed. Results may be partial."
-    body += f"\n\n[File details, uncovered lines and HTML artifact]({run['html_url']}) · `{head['sha'][:7]}`"
-    if previous:
-        api(f"issues/comments/{previous['id']}", "-X", "PATCH", "-f", f"body={body}")
-    else:
-        api(endpoint, "-X", "POST", "-f", f"body={body}")
+    return body
 
 
 if __name__ == "__main__":

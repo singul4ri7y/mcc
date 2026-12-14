@@ -62,13 +62,10 @@ class CoverageTests(unittest.TestCase):
         comment.publish(self.run, self.data)
         api.assert_called_once_with("pulls/29")
 
-    @patch("comment.api")
-    def test_reject_invalid_metrics(self, api):
-        api.return_value = self.pr
+    def test_reject_invalid_metrics(self):
         self.data["patch"] = ["@someone", 2]
         with self.assertRaises(ValueError):
-            comment.publish(self.run, self.data)
-        api.assert_called_once_with("pulls/29")
+            comment.render(self.data, "tests/map", None)
 
     def test_small_change_matches_display(self):
         current, base = self.data["current"], self.data["base"]
@@ -119,3 +116,13 @@ class CoverageTests(unittest.TestCase):
         api.return_value = {"artifacts": [{"id": 42, "size_in_bytes": len(download.return_value)}]}
         self.assertEqual(comment.read_metrics({"id": 13, "run_attempt": 2}), self.data)
         api.assert_called_once_with("actions/runs/13/artifacts?name=coverage-metrics-2")
+
+    @patch("comment.api")
+    def test_build_failure_replaces_stale_report(self, api):
+        previous = dict(id=4, body=comment.MARKER, user={"login": "github-actions[bot]"})
+        api.side_effect = [self.pr, [[previous]], {}]
+        self.run["conclusion"] = "failure"
+        comment.publish(self.run, {"number": 29, "unavailable": True})
+        self.assertEqual(api.call_args.args[:3], ("issues/comments/4", "-X", "PATCH"))
+        self.assertIn("Coverage unavailable", api.call_args.args[-1])
+        self.assertNotIn("%", api.call_args.args[-1])

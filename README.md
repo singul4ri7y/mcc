@@ -7,7 +7,7 @@ GitHub Actions measures LLVM coverage on PRs targeting `main` and pushes to `mai
 skipping documentation-only changes. Open the Coverage run for the per-file
 summary, uncovered changed lines and downloadable HTML report.
 
-PRs from `tests/` branches always get a report when coverage data is available.
+PRs from `tests/` branches get a report or a notice if the build fails.
 Other PRs get a comment if line, function, branch or region coverage drops,
 or if any changed executable line goes untested. Later runs update that comment.
 Coverage percentages are informational. Test failures still fail the job.
