@@ -193,6 +193,8 @@ function(add_mcc_test TEST_FILE TEST_OUTPUT_DIR TEST_SOURCE_FILES)
         # `/wd4100` flag
         target_compile_options(${TEST_NAME} PRIVATE /fsanitize=address /wd4100)
         target_link_options(${TEST_NAME} PRIVATE /fsanitize=address)
+    elseif(ENABLE_COVERAGE)
+        target_compile_options(${TEST_NAME} PRIVATE -fno-omit-frame-pointer -Wno-unused-parameter)
     else()
         target_compile_options(${TEST_NAME} PRIVATE -fsanitize=address
             -fsanitize=leak -fno-omit-frame-pointer -Wno-unused-parameter)
