@@ -57,7 +57,7 @@ static mcir_type_id_t lower_decl_spec(
 
     /* Storage class type is dictated via the bit location. */
     if(spec->storage & (spec->storage - 1)) {
-        mcir_diag(ctx, DIAG_ERR, spec->span, DIAG_CODE_BAD_SPECIFIERS,
+        lower_diag(ctx, DIAG_ERR, spec->span, DIAG_CODE_BAD_SPECIFIERS,
             "multiple storage classes in declaration specifier",
             "should be only one storage class");
     }
@@ -66,7 +66,7 @@ static mcir_type_id_t lower_decl_spec(
     if(spec->tag_spec.kind != TAG_KIND_NONE) {
         /* We can't have type specifiers and tag in tandem. */
         if(spec->types != 0 || spec->tdef_name != NULL) {
-            mcir_diag(ctx, DIAG_ERR, spec->span, DIAG_CODE_BAD_SPECIFIERS,
+            lower_diag(ctx, DIAG_ERR, spec->span, DIAG_CODE_BAD_SPECIFIERS,
                 "multiple type specifiers in declaration specifier",
                 "remove the tag or the type");
         }
@@ -81,8 +81,9 @@ static mcir_type_id_t lower_decl_spec(
         bool available = require_feature(ctx, STD_FEATURE_IMPLICIT_INT,
             spec->span);
         if(available) {
-            lower_diag(ctx, DIAG_WARN, DIAG_CODE_NONE,
-                "type defaults to 'int'")
+            lower_diag(ctx, DIAG_WARN, spec->span, DIAG_CODE_NONE,
+                "type defaults to 'int'",
+                "if this is unwanted behavior, add a type");
         }
     }
 
