@@ -14,7 +14,7 @@
 #define fatal_error(...)    fatal_error_expansion_(__VA_ARGS__, 0)
 
 /* Invalid id. */
-#define noid    ((mcc_id_t) 0xFFFFFFFF)
+#define noid    ((mcc_id_t) 0xFFFFFFFFU)
 
 
 /* ID or index type. */

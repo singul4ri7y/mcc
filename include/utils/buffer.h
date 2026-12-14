@@ -18,10 +18,10 @@
 #define BUFFER_GET(buff, type, index)    ((type *) buffer_get(buff, index))
 
 /* Pop from buffer. */
-#define BUFFER_POP(buff, type)    ((type *) buffer_pop(buff))
+#define BUFFER_POP(buff, type)           ((type *) buffer_pop(buff))
 
 /* Get the final element of the buffer. */
-#define BUFFER_BACK(buff, type)    ((type *) buffer_back(buff))
+#define BUFFER_BACK(buff, type)          ((type *) buffer_back(buff))
 
 /* Foreach loop to iterate over the buffer. */
 #define BUFFER_FOREACHi(buff, type, value, start)                             \
@@ -65,14 +65,14 @@ typedef struct buffer {
 status_t buffer_create(buffer_t *restrict buff, uint32_t n);
 
 /* Pushes a single element to the buffer. */
-status_t buffer_add(buffer_t *restrict buff, const void *data);
+status_t buffer_add(buffer_t *restrict buff, const void *restrict data);
 
 /* Concatenates a NULL terminated buffer. NULL termination not added. */
-status_t buffer_concat(buffer_t *restrict buff, const void *data);
+status_t buffer_concat(buffer_t *restrict buff, const void *restrict data);
 
 /* Pushes list of elements to the buffer. */
 status_t buffer_append(
-    buffer_t *restrict buff, const void *data,
+    buffer_t *restrict buff, const void *restrict data,
     size_t count
 );
 

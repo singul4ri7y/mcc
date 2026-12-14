@@ -11,11 +11,13 @@
  * xxh3 (https://github.com/cyan4973/xxhash) as our hash functions.
  *
  * First bit of control byte dictates which hash is in use. 0 means first hash,
- * 1 means second. Rest 7 bits are fingerprint.
+ * 1 means second. Rest 7 bits are fingerprint. All bit set in control byte
+ * is empty.
  *
  * Variable length keys are supported, but values has to be of fixed size. For
  * variable length argument, we use pointers as keys which points to separate
- * copy of the key buffer.
+ * copy of the key buffer. Variable length keys or string keys don't store
+ * termination character.
  */
 
 
@@ -97,14 +99,14 @@ status_t map_create(
 
 /* String (or buffer like keys with termination) equality function. */
 bool map_str_eq_fn(
-    const void *restrict key, const void *restrict matched_key,
+    const void *restrict key,
+    const void *restrict matched_key,
     size_t size
 );
 
 /* Insert a value into the map with given key. */
 status_t map_set(
     map_t *restrict map,
-
     const void *restrict key, size_t size,
     const void *restrict value
 );

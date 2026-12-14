@@ -332,7 +332,6 @@ typedef enum std_feature_status {
     STD_STATUS_LATER,        /* implemented in later standards */
     STD_STATUS_REMOVED,      /* feature removed in current standard or prior */
     STD_STATUS_UNIMPL,       /* feature not implemented yet */
-    STD_STATUS_DEPR,         /* feature deprecated, will be removed next std */
     STD_STATUS_INVALID = -1
 } std_feature_status_t;
 

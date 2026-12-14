@@ -38,4 +38,11 @@ void mcir_ctx_register_symbol(
     mcir_id_t id
 );
 
+/* Get the interned type id of the given type. Also pushes the type to the
+   buffer. */
+mcir_type_id_t mcir_ctx_intern_type(
+    mcir_ctx_t *restrict ctx,
+    const mcir_type_t *restrict type
+);
+
 #endif  /* MCC_MCIR_INTERNAL_H */

@@ -8,11 +8,11 @@
 #include "utils/map.h"
 
 
-/* === HELPER FUNCTIONS === */
+/* HELPER FUNCTIONS. */
 
 static inline mcir_id_t buff_push_with_id(
     buffer_t *restrict buff,
-    void *restrict value
+    const void *restrict value
 ) {
     mcir_id_t id = noid;
     if(!STATUS_ISOK(buffer_add(buff, value))) goto end;
@@ -23,18 +23,51 @@ end:
     return id;
 }
 
+/* Inspired by boost::hash_combine(). */
+static inline map_hash_t mix(map_hash_t h, map_hash_t v) {
+    return h ^ (v + 0x9E3779B9u + (h << 6) + (h >> 2));
+}
 
-/* === MCIR INTERNAL FUNCTIONS === */
+/* Initial hasher for type interning hashmap. */
+static map_key_t type_init_hash_fn(const void *restrict data, size_t size) {
+    (void) size;
+    const mcir_type_t *const type = (const mcir_type_t *const) data;
+
+    /* Did you know? The constant 0x811C9DC5u is derived from hashing the ASCII
+       string "chongo <Landon Curt Noll> /\../\" using the 32-bit FNV-0
+       algorithm (hash starting at 0) with the 32-bit FNV prime (0x01000193).
+       Landon Curt Noll was (not sure whether he still actively maintains) the
+       maintainer and co-creator of Fowler–Noll–Vo hashing algorithm. */
+    map_hash_t h = 0x811C9DC5u;
+    h = mix(h, (map_hash_t) type->type);
+    h = mix(h, (map_hash_t) type->quals);
+    // TODO: complete this function, account for function types and other stuff.
+    return (map_key_t) h;
+}
+
+/* Type interning hashmap equality function. */
+static bool type_eq_fn(
+    const void *restrict key, const void *restrict matched_key,
+    size_t size
+) {
+    // TODO: make it sophisticated, when we involve fn parameters.
+    return !memcmp(key, matched_key, size * sizeof(char));
+}
+
+/* Type interner */
+
+
+/* MCIR INTERNAL FUNCTIONS. */
 
 /* Intern C string. */
 const char *mcir_ctx_intern_cstr(mcir_ctx_t *restrict ctx, const char *str) {
     const char *res = NULL;
-    const char *value = MAP_GET(&ctx->intern, str);
+    const char *value = MAP_GET(&ctx->string_intern, str);
     if(value) { res = value; goto end; }
 
     /* Otherwise, intern the string and return. */
     res = arena_strdup(ctx->arena, str);
-    if(!STATUS_ISOK(MAP_SET(&ctx->intern, str, res)))
+    if(!STATUS_ISOK(MAP_SET(&ctx->string_intern, str, res)))
         res = NULL;
 
 end:
@@ -46,7 +79,7 @@ void mcir_ctx_reset(mcir_ctx_t *restrict ctx) {
     if(ctx == NULL) goto end;
 
     /* Reset maps. */
-    map_reset(&ctx->intern);
+    map_reset(&ctx->string_intern);
 
     /* Reset symbol table. */
     for(uint32_t i = 0; i < NAMESPACE_COUNT_; i++) {
@@ -75,6 +108,8 @@ void mcir_ctx_migrate(mcir_ctx_t *restrict ctx, mcir_t *restrict mcir) {
         fatal_error("failed to migrate MCIR type buffer to arena");
     mcir->types = buffer_retrieve(&ctx->types, NULL);
 
+    // TODO: add more buffers.
+
 end:
     return;
 }
@@ -88,8 +123,8 @@ void mcir_ctx_scope_pop(mcir_ctx_t *restrict ctx) {
             /* We have flushed out all the symbols in the scope, bail. */
             if(info->depth < ctx->depth) break;
 
-            /* It's risky from memory safety perspective, but it's fine. This
-               just updates the buffer count. */
+            /* Risky from memory safety perspective, but it's fine in this case.
+               BUFFER_POP() just updates the buffer count. */
             (void) BUFFER_POP(&ctx->symtab.symbols[ns], void);
 
             status_t stat = STATUS_OK;
@@ -153,6 +188,33 @@ void mcir_ctx_register_symbol(
         fatal_error("failed to update symbol lookup table");
 }
 
+/* Get the interned type id of the given type. Also pushes the type to the
+   buffer. */
+mcir_type_id_t mcir_ctx_intern_type(
+    mcir_ctx_t *restrict ctx,
+    const mcir_type_t *restrict type
+) {
+    mcir_type_id_t res = noid;
+    mcir_type_id_t *grep = map_get(&ctx->type_intern, type, sizeof(*type));
+    if(grep != NULL) {
+        res = *grep;
+        goto end;
+    }
+
+    res = buff_push_with_id(&ctx->types, type);
+    if(res == noid)
+        fatal_error("failed to push a type to the buffer");
+
+    status_t stat = map_set(&ctx->type_intern, type, sizeof(*type), &res);
+    if(!STATUS_ISOK(stat))
+        fatal_error("failed to intern type");
+
+end:
+    return res;
+}
+
+
+/* mcir.h HEADER FUNCTIONS. */
 
 /* Initialize MCIR context structure. */
 status_t mcir_ctx_create(
@@ -170,9 +232,16 @@ status_t mcir_ctx_create(
     memset(ctx, 0x00, sizeof(*ctx));
 
     /* Hash map for string interning. */
-    res = MAP_CREATE(&ctx->intern, const char *);
+    res = MAP_CREATE(&ctx->string_intern, const char *);
     if(!STATUS_ISOK(res))
         fatal_error("failed to create string interning hashmap");
+
+    /* Hash map for type interning. */
+    res = map_create(&ctx->type_intern, type_init_hash_fn, type_eq_fn,
+        sizeof(mcir_type_t), sizeof(mcir_type_id_t),
+        MAP_DEFAULT_CUCKOO_KICK_COUNT, false);
+    if(!STATUS_ISOK(res))
+        fatal_error("failed to create type interning hashmap");
 
     /* Initialize symbol table. */
     for(uint32_t i = 0; i < NAMESPACE_COUNT_; i++) {
@@ -197,7 +266,8 @@ end:
 void mcir_ctx_release(mcir_ctx_t *restrict ctx) {
     if(ctx == NULL) goto end;
 
-    map_release(&ctx->intern);
+    map_release(&ctx->string_intern);
+    map_release(&ctx->type_intern);
 
     /* Free symbol table. */
     for(uint32_t i = 0; i < NAMESPACE_COUNT_; i++) {

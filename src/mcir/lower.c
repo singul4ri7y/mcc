@@ -8,7 +8,7 @@
 
 
 /* Feature require diagnostics wrapper. */
-static inline bool lower_require_feature(
+static inline bool require_feature(
     mcir_ctx_t *restrict ctx,
     std_feature_t feature, span_id_t span
 ) {
@@ -16,8 +16,8 @@ static inline bool lower_require_feature(
         ctx->arena);
 }
 
-/* Diagnostic helper. */
-static inline void mcir_diag(
+/* Diagnostic helper/wrapper. */
+static inline void lower_diag(
     mcir_ctx_t *restrict ctx,
     diag_kind_t kind, span_id_t span, diag_code_t code,
     const char *s_fmt, const char *l_fmt, ...
@@ -29,8 +29,8 @@ static inline void mcir_diag(
     va_end(va);
 }
 
-/* To add a followup diagnostic. */
-static inline void mcir_diag_followup(
+/* Followup diagnostic wrapper. */
+static inline void lower_diag_followup(
     mcir_ctx_t *restrict ctx,
     diag_kind_t kind, span_id_t span,
     const char *s_fmt, const char *l_fmt, ...
@@ -78,8 +78,12 @@ static mcir_type_id_t lower_decl_spec(
         // TODO: write this after implementing the typing system
     }
     else if(spec->types == TYPE_NONE) {
-        (void) lower_require_feature(ctx, STD_FEATURE_IMPLICIT_INT, spec->span);
-
+        bool available = require_feature(ctx, STD_FEATURE_IMPLICIT_INT,
+            spec->span);
+        if(available) {
+            lower_diag(ctx, DIAG_WARN, DIAG_CODE_NONE,
+                "type defaults to 'int'")
+        }
     }
 
 end:

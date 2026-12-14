@@ -97,15 +97,9 @@ std_feature_status_t std_get_feature_status(std_t std, std_feature_t feature) {
         goto end;
     }
 
-    if(info->until != STD_NONE) {
-        if(info->until == std) {
-            res = STD_STATUS_DEPR;
-            goto end;
-        }
-        else if(info->until < std) {
-            res = STD_STATUS_REMOVED;
-            goto end;
-        }
+    if(info->until != STD_NONE && info->until <= std) {
+        res = STD_STATUS_REMOVED;
+        goto end;
     }
 
     if(!info->implemented) {
@@ -145,7 +139,7 @@ bool std_require_feature(
 
     case STD_STATUS_REMOVED:
         std_diag_add(report, arena, DIAG_ERR, span,
-            "feature %s is not allowed in %s (removed in %s)",
+            "%s is not allowed in %s (removed in %s)",
             "generally because the feature is no longer needed or there is a "
             "better alternative in current standard",
             info->name, std_name_str, std_name(info->until));
@@ -155,13 +149,6 @@ bool std_require_feature(
         std_diag_add(report, arena, DIAG_ERR, span,
             "%s is valid but not implemented in mcc",
             "coming soon will come soon", info->name);
-        break;
-
-    case STD_STATUS_DEPR:
-        std_diag_add(report, arena, DIAG_WARN, span,
-            "%s is deprecated from current standard and is removed in "
-            "the future",
-            "generally because better alternative(s) exists", info->name);
         break;
 
     default:

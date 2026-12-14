@@ -96,7 +96,7 @@ typedef enum func_spec {
 
 /* Flags to determine types used. */
 typedef enum types {
-    TYPE_NONE      = 0,    /* if no types are present in the decl. */
+    TYPE_NONE      = 0,       /* if no types are present in the decl. */
     TYPE_VOID      = 1 << 0,
     TYPE_CHAR      = 1 << 1,
     TYPE_SHORT     = 1 << 2,
