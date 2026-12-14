@@ -17,6 +17,7 @@
 #include <cmocka.h>
 
 #include "parser.h"
+#include "std.h"
 #include "ast.h"
 #include "status.h"
 #include "mcc.h"
@@ -26,6 +27,7 @@
 
 typedef struct parser_fixture {
     arena_t arena;
+    arena_t misc_arena;
     buffer_t report;  /* diag_t */
     buffer_t decls;   /* decl_t */
     buffer_t spans;   /* span_t */
@@ -39,12 +41,14 @@ static inline void parser_fixture_init(parser_fixture_t *fx) {
     memset(fx, 0, sizeof(*fx));
     assert_int_equal(arena_create(&fx->arena, ARENA_DEFAULT_REGION_SIZE),
         STATUS_OK);
+    assert_int_equal(arena_create(&fx->misc_arena, ARENA_DEFAULT_REGION_SIZE),
+        STATUS_OK);
     assert_int_equal(BUFFER_CREATE(&fx->report, diag_t), STATUS_OK);
     assert_int_equal(BUFFER_CREATE(&fx->decls, decl_t), STATUS_OK);
     assert_int_equal(BUFFER_CREATE(&fx->spans, span_t), STATUS_OK);
     assert_int_equal(compile_ctx_create(&fx->cctx), STATUS_OK);
     fx->cctx.flags.std = STD_C99;
-    assert_int_equal(parser_create(&fx->parser, &fx->cctx, &fx->arena),
+    assert_int_equal(parser_create(&fx->parser, &fx->cctx, &fx->arena, &fx->misc_arena),
         STATUS_OK);
     fx->inited = 1;
 }
@@ -57,6 +61,7 @@ static inline void parser_fixture_release(parser_fixture_t *fx) {
     buffer_release(&fx->spans);
     parser_release(&fx->parser);
     arena_release(&fx->arena);
+    arena_release(&fx->misc_arena);
     fx->inited = 0;
 }
 

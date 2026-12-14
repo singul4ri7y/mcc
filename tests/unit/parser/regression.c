@@ -72,6 +72,7 @@ static int child_probe(const char *src, int timeout_sec, int *code_out) {
         signal(SIGTRAP, SIG_DFL);
 
         arena_t arena;
+        arena_t misc_arena = {0};
         buffer_t report; /* diag_t */
         buffer_t decls;  /* decl_t */
         buffer_t spans;  /* span_t */
@@ -87,12 +88,14 @@ static int child_probe(const char *src, int timeout_sec, int *code_out) {
 
         if (arena_create(&arena, ARENA_DEFAULT_REGION_SIZE) != STATUS_OK)
             _exit(2);
+        if (arena_create(&misc_arena, ARENA_DEFAULT_REGION_SIZE) != STATUS_OK)
+            _exit(2);
         if (BUFFER_CREATE(&report, diag_t) != STATUS_OK) _exit(2);
         if (BUFFER_CREATE(&decls, decl_t) != STATUS_OK) _exit(2);
         if (BUFFER_CREATE(&spans, span_t) != STATUS_OK) _exit(2);
         if (compile_ctx_create(&cctx) != STATUS_OK) _exit(2);
         cctx.flags.std = STD_C99;
-        if (parser_create(&parser, &cctx, &arena) != STATUS_OK) _exit(2);
+        if (parser_create(&parser, &cctx, &arena, &misc_arena) != STATUS_OK) _exit(2);
 
         status_t st =
             parse_mc_translation_unit(&parser, &report, &decls, &spans, src);
