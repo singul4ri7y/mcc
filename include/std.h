@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "status.h"
+#include "diag.h"
 
 
 /* Standard identifiers: basically `__STDC_VERSION__` values where one exists.
@@ -289,7 +290,7 @@ typedef enum std {
     /* Removed features (C99 removed the implicit ones, C23 the K&R ones) */   \
     Z(IMPLICIT_INT, "Implicit int",                                            \
       "A declaration can leave out the type and default to int.",              \
-      STD_C89, STD_C99, false)                                                 \
+      STD_C89, STD_C99, true)                                                  \
     Z(IMPLICIT_FUNC, "Implicit function declarations",                         \
       "Calling an undeclared function declares it implicitly.",                \
       STD_C89, STD_C99, false)                                                 \
@@ -331,7 +332,6 @@ typedef enum std_feature_status {
     STD_STATUS_LATER,        /* implemented in later standards */
     STD_STATUS_REMOVED,      /* feature removed in current standard or prior */
     STD_STATUS_UNIMPL,       /* feature not implemented yet */
-    STD_STATUS_DEPR,         /* feature deprecated, will be removed next std */
     STD_STATUS_INVALID = -1
 } std_feature_status_t;
 
@@ -341,8 +341,8 @@ typedef struct std_feature_info {
     const char *const desc;
 
     /* Standard information. */
-    uint64_t since : 8;
-    uint64_t until : 8;
+    uint64_t since : 30;
+    uint64_t until : 30;
     uint64_t implemented : 1;
 } std_feature_info_t;
 
@@ -361,5 +361,12 @@ const std_feature_info_t *std_get_feature_info(std_feature_t feature);
 
 /* Query about feature status. */
 std_feature_status_t std_get_feature_status(std_t std, std_feature_t feature);
+
+/* Require feature error helper function. Returns true if the feature is
+   available. */
+bool std_require_feature(
+    std_t std, std_feature_t feature, span_id_t span,
+    buffer_t *restrict report, arena_t *restrict arena
+);
 
 #endif  /* MCC_STD_H */

@@ -11,11 +11,13 @@
  * xxh3 (https://github.com/cyan4973/xxhash) as our hash functions.
  *
  * First bit of control byte dictates which hash is in use. 0 means first hash,
- * 1 means second. Rest 7 bits are fingerprint.
+ * 1 means second. Rest 7 bits are fingerprint. All bit set in control byte
+ * is empty.
  *
  * Variable length keys are supported, but values has to be of fixed size. For
  * variable length argument, we use pointers as keys which points to separate
- * copy of the key buffer.
+ * copy of the key buffer. Variable length keys or string keys don't store
+ * termination character.
  */
 
 
@@ -36,7 +38,7 @@
 #define MAP_MAX_CUCKOO_KICK_COUNT        1024
 
 
-/* Create a string map. */
+/* Create a "string" map. */
 #define MAP_CREATE(map, type)                               \
     map_create(map, NULL, map_str_eq_fn, sizeof(char *),    \
     sizeof(type), MAP_DEFAULT_CUCKOO_KICK_COUNT, true)
@@ -48,6 +50,10 @@
 /* Get a value from the map using string key. */
 #define MAP_GET(map, key)                                   \
     map_get(map, key, strlen(key))
+
+/* Remove a value from the map using string key. */
+#define MAP_FUCKOFF(map, key)                               \
+    map_fuckoff(map, key, strlen(key))
 
 
 /* 'map_key_t' and 'map_hash_t' are interchangeable. */
@@ -93,14 +99,14 @@ status_t map_create(
 
 /* String (or buffer like keys with termination) equality function. */
 bool map_str_eq_fn(
-    const void *restrict key, const void *restrict matched_key,
+    const void *restrict key,
+    const void *restrict matched_key,
     size_t size
 );
 
 /* Insert a value into the map with given key. */
 status_t map_set(
     map_t *restrict map,
-
     const void *restrict key, size_t size,
     const void *restrict value
 );

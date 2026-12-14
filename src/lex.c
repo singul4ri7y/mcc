@@ -51,7 +51,7 @@ static token_t error_token(
     va_list va;
     va_start(va, l_fmt);
     (void) diag_add(lx->report, lx->arena, DIAG_ERR, span_idx,
-        s_fmt, l_fmt, va);
+        DIAG_CODE_GENERIC, s_fmt, l_fmt, va);
     va_end(va);
 
 end:
@@ -127,7 +127,7 @@ static bool is_digit(const char ch) {
 static bool is_alpha(const char ch) {
     return (ch >= 'A' && ch <= 'Z') ||
            (ch >= 'a' && ch <= 'z') ||
-            ch == '$' || ch == '_';
+            ch == '_';
 }
 
 /* Skip whitespaces and comments. We do not need them in later stage. */

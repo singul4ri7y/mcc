@@ -3,6 +3,7 @@
 #include <time.h>
 #include "utils/map.h"
 #include "status.h"
+#include "mcc.h"
 
 /* Hash functions. */
 #include "utils/vendor/rapidhash/rapidhash.h"
@@ -17,6 +18,8 @@
 #define MAP_ELEMENTS_PER_BUCKET    32
 /* Denotes empty control byte. */
 #define MAP_EMPTY_CONTROL_BYTE     0xFFU
+/* Denotes empty probe index. */
+#define MAP_EMPTY_PROBE_IDX        (uint32_t) noid
 
 /* Helper for not enough memory error. */
 #define NOMEM(field, res, label)                           \
@@ -96,6 +99,21 @@ static inline uint8_t fingerprint(map_hash_t hash) {
     return fprint;
 }
 
+/* Free string keys. */
+static inline void strkfree(map_t *restrict map) {
+    if(!map->is_str_key || map->keys == NULL) goto end;
+
+    char **keys = (char **) map->keys;
+    size_t count = (size_t) map->nbuckets * MAP_ELEMENTS_PER_BUCKET;
+    for(size_t i = 0; i < count; i++) {
+        if(map->ctrl[i] == MAP_EMPTY_CONTROL_BYTE) continue;
+        free(keys[i]);
+    }
+
+end:
+    return;
+}
+
 /* Returns all the hash matched indicies. Generally it's only 1 index (provided
    that we are using good hashing functions) and in absolute worst case 32 (for
    a 32 element bucket). */
@@ -141,7 +159,7 @@ static inline void *fetch(
     const uint32_t *restrict probe
 ) {
     void *res = NULL;
-    while(*probe != 0xFFFFFFFF) {
+    while(*probe != MAP_EMPTY_PROBE_IDX) {
         void *matched_key = (char *) map->keys + (size_t) *probe * map->key_n;
         /* We have found our key. */
         if(map->eq(key, matched_key, size)) {
@@ -164,7 +182,7 @@ static inline bool existing(
     const uint32_t *restrict probe
 ) {
     bool updated = false;
-    while(*probe != 0xFFFFFFFF) {
+    while(*probe != MAP_EMPTY_PROBE_IDX) {
         void *matched_key = (char *) map->keys + (size_t) *probe * map->key_n;
         /* Key found, update value. */
         if(map->eq(key, matched_key, size)) {
@@ -189,7 +207,7 @@ static inline bool remove(
     const uint32_t *restrict probe
 ) {
     bool res = false;
-    while(*probe != 0xFFFFFFFF) {
+    while(*probe != MAP_EMPTY_PROBE_IDX) {
         void *matched_key = (char *) map->keys + (size_t) *probe * map->key_n;
         /* Key found. */
         if(map->eq(key, matched_key, size)) {
@@ -234,7 +252,6 @@ end:
 /* Updates an already existing key. Similar to lookup subroutine. */
 static void update(
     map_t *restrict map,
-
     const void *restrict key, size_t size,
     const cuckoo_hash_t *restrict hash,
     const void *restrict value
@@ -334,7 +351,6 @@ end:
 /* Inject a value into the map. Returns true for cuckoo eviction. */
 static inline bool inject(
     map_t *restrict map,
-
     const void *restrict key,
     const cuckoo_hash_t *restrict hash,
     const void *restrict value,
@@ -396,7 +412,6 @@ static inline bool inject(
 /* Insertion loop based on maximum kicks. */
 static status_t insertion(
     map_t *restrict map,
-
     const void *restrict key,
     const cuckoo_hash_t *restrict hash,
     const void *restrict value
@@ -579,7 +594,8 @@ end:
 
 /* String (or buffer like keys with termination) equality function. */
 bool map_str_eq_fn(
-    const void *restrict key, const void *restrict matched_key,
+    const void *restrict key,
+    const void *restrict matched_key,
     size_t size
 ) {
     bool res = false;
@@ -595,7 +611,6 @@ end:
 /* Insert a value into the map with given key. */
 status_t map_set(
     map_t *restrict map,
-
     const void *restrict key, size_t size,
     const void *restrict value
 ) {
@@ -619,7 +634,7 @@ status_t map_set(
 
     void *suppliment = NULL;
     if(map->is_str_key) {
-        suppliment = malloc((size + 1) * sizeof(char));
+        suppliment = malloc(size * sizeof(char));
         if(suppliment == NULL) {
             res = STATUS_NOMEM;
             goto end;
@@ -630,7 +645,6 @@ status_t map_set(
     }
 
     res = insertion(map, key, &hash, value);
-
     if(!STATUS_ISOK(res) && map->is_str_key)
         free(suppliment);
 
@@ -674,22 +688,24 @@ end:
 
 /* Resets the entire hash map. */
 void map_reset(map_t *restrict map) {
+    if(map == NULL) goto end;
+
+    /* Free string keys if used in map. */
+    strkfree(map);
+
     size_t total_size = map->nbuckets * MAP_ELEMENTS_PER_BUCKET;
-    memset(map->ctrl, MAP_EMPTY_CONTROL_BYTE, sizeof(total_size));
+    memset(map->ctrl, MAP_EMPTY_CONTROL_BYTE, total_size * sizeof(char));
+
+end:
+    return;
 }
 
 /* Destroy a hash map. */
 void map_release(map_t *restrict map) {
     if(map == NULL) goto end;
 
-    if(map->is_str_key && map->keys != NULL) {
-        char **keys = (char **) map->keys;
-        size_t count = (size_t) map->nbuckets * MAP_ELEMENTS_PER_BUCKET;
-        for(size_t i = 0; i < count; i++) {
-            if(map->ctrl[i] == MAP_EMPTY_CONTROL_BYTE) continue;
-            free(keys[i]);
-        }
-    }
+    /* Free string keys. */
+    strkfree(map);
 
     if(map->hash != NULL) { free(map->hash); map->hash = NULL; }
     if(map->ctrl != NULL) { free(map->ctrl); map->ctrl = NULL; }

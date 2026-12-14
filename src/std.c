@@ -1,7 +1,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "std.h"
-#include "status.h"
+#include "mcc.h"
 
 
 /* Feature information (and/or conformation) table. */
@@ -12,6 +12,22 @@ static const std_feature_info_t features[STD_FEATURE_COUNT_] = {
     STD_FEATURE_LIST(FEATURE_INFO_)
 #undef FEATURE_INFO_
 };
+
+
+/* Diagnostics helper (wrapper) function. */
+static inline void std_diag_add(
+    buffer_t *restrict report,
+    arena_t *restrict arena,
+    diag_kind_t kind, span_id_t span,
+    const char *s_fmt, const char *l_fmt, ...
+) {
+    va_list va;
+    va_start(va, l_fmt);
+
+    (void) diag_add(report, arena, kind, span, DIAG_CODE_STD_FEATURE, s_fmt,
+        l_fmt, va);
+    va_end(va);
+}
 
 
 /* Parse language string and set the language standard. */
@@ -81,15 +97,9 @@ std_feature_status_t std_get_feature_status(std_t std, std_feature_t feature) {
         goto end;
     }
 
-    if(info->until != STD_NONE) {
-        if(info->until == std) {
-            res = STD_STATUS_DEPR;
-            goto end;
-        }
-        else if(info->until < std) {
-            res = STD_STATUS_REMOVED;
-            goto end;
-        }
+    if(info->until != STD_NONE && info->until <= std) {
+        res = STD_STATUS_REMOVED;
+        goto end;
     }
 
     if(!info->implemented) {
@@ -98,6 +108,52 @@ std_feature_status_t std_get_feature_status(std_t std, std_feature_t feature) {
     }
 
     res = STD_STATUS_AVAILABLE;
+
+end:
+    return res;
+}
+
+/* Require feature error helper function. Returns true if the feature is
+   available. */
+bool std_require_feature(
+    std_t std, std_feature_t feature, span_id_t span,
+    buffer_t *restrict report, arena_t *restrict arena
+) {
+    bool res = false;
+    if(std <= 0 || std > STD_MC27 || feature >= STD_FEATURE_COUNT_)
+        fatal_error("invalid arguments");
+
+    const char *const std_name_str = std_name(std);
+    const std_feature_info_t *const info = std_get_feature_info(feature);
+    switch(std_get_feature_status(std, feature)) {
+    case STD_STATUS_AVAILABLE:
+        res = true;
+        goto end;
+
+    case STD_STATUS_LATER:
+        std_diag_add(report, arena, DIAG_ERR, span,
+            "%s is not part of %s (introduced in %s)",
+            "try switching to %s standard",
+            info->name, std_name_str, std_name(info->since));
+        break;
+
+    case STD_STATUS_REMOVED:
+        std_diag_add(report, arena, DIAG_ERR, span,
+            "%s is not allowed in %s (removed in %s)",
+            "generally because the feature is no longer needed or there is a "
+            "better alternative in current standard",
+            info->name, std_name_str, std_name(info->until));
+        break;
+
+    case STD_STATUS_UNIMPL:
+        std_diag_add(report, arena, DIAG_ERR, span,
+            "%s is valid but not implemented in mcc",
+            "coming soon will come soon", info->name);
+        break;
+
+    default:
+        fatal_error("invalid std feature type");
+    }
 
 end:
     return res;

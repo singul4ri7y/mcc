@@ -8,7 +8,8 @@
 
 
 typedef struct parser {
-    arena_t *arena;
+    arena_t *ast_arena;
+    arena_t *misc_arena;      /* arena to store diags and misc stuff */
     tk_t *tk_kind;
     token_rest_t *tk_rest;    /* rest of the token info */
     int count;                /* token count */
@@ -26,7 +27,8 @@ typedef struct parser {
 status_t parser_create(
     parser_t *restrict p,
     compile_ctx_t *restrict cctx,
-    arena_t *restrict arena
+    arena_t *restrict ast_arena,
+    arena_t *restrict misc_arena
 );
 
 /* (Re)loads the parser with source tokens, error report buff and new scope

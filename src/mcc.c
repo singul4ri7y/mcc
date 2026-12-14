@@ -5,6 +5,7 @@
 #include <errno.h>
 #include "mcc.h"
 #include "ast.h"
+#include "mcir.h"
 #include "diag.h"
 #include "status.h"
 #include "std.h"
@@ -115,11 +116,17 @@ ok:
 status_t driver(compile_ctx_t *restrict cctx) {
     status_t res = STATUS_OK;
 
-    /* Arena is one of the most important piece of this software. */
-    arena_t arena = { 0 };
-    res = arena_create(&arena, ARENA_DEFAULT_REGION_SIZE);
+    /* Arena to store AST bits and pieces. */
+    arena_t ast_arena = { 0 };
+    res = arena_create(&ast_arena, ARENA_DEFAULT_REGION_SIZE);
     if(!STATUS_ISOK(res))
-        death_completes_life("failed to create arena, abort.");
+        death_completes_life("failed to create AST arena, abort.");
+
+    /* Arena dedicateed to MCIR, diagnostics and miscellaneous stuffs. */
+    arena_t mcir_arena = { 0 };
+    res = arena_create(&mcir_arena, ARENA_DEFAULT_REGION_SIZE);
+    if(!STATUS_ISOK(res))
+        death_completes_life("failed to create MCIR and misc. arena, abort.");
 
     /* Buffer to store all the diagnostics. */
     buffer_t report = { 0 };
@@ -142,23 +149,32 @@ status_t driver(compile_ctx_t *restrict cctx) {
         death_completes_life("failed to create buffer to store spans, abort.");
 
     parser_t parser = { 0 };
-    res = parser_create(&parser, cctx, &arena);
+    res = parser_create(&parser, cctx, &ast_arena, &mcir_arena);
     if(!STATUS_ISOK(res))
         death_completes_life("failed to create parser, abort.");
+
+    mcir_ctx_t mctx = { 0 };
+    res = mcir_ctx_create(&mctx, &mcir_arena, &report, cctx->flags.std);
+    if(!STATUS_ISOK(res))
+        death_completes_life("failed to create MCIR context, abort.");
+
+    /* Holds the entire MCIR lowered and lightly checked from AST. Reset/init
+       happens during mcir_lower_mc_translation_unit() call. Consider this as
+       the frontend to mcir_ctx_t. */
+    mcir_t mcir = { 0 };
 
     /* Main compilation loop. */
     const char *source_file = cctx->srcs;
     src_t src = { 0 };
     for(int i = 0; i < cctx->nsrcs; i++) {
         /* Reset states. */
-        arena_reset(&arena);
+        arena_reset(&mcir_arena);
         buffer_reset(&report);
-        buffer_reset(&decls);
         buffer_reset(&spans);
 
         // TODO: Support for other source files and stage recognition from
         // source.
-        prepare_src(&src, &arena, source_file);
+        prepare_src(&src, &mcir_arena, source_file);
 
         // TODO: Add preprocessor stage here.
 
@@ -173,6 +189,13 @@ status_t driver(compile_ctx_t *restrict cctx) {
             goto end;
         }
 
+        // TODO: Add lowering stage check.
+        res = mcir_lower_mc_translation_unit(&mctx, &mcir, &decls);
+
+        /* We no longer need the AST. */
+        arena_reset(&ast_arena);
+        buffer_reset(&decls);
+
         /* If compiler generates warnings and/or notes, it's still a successful
            compilation. So, dump reports if there is any. */
         if(report.count != 0) diag_dump(&report, &spans, &src);
@@ -180,7 +203,9 @@ status_t driver(compile_ctx_t *restrict cctx) {
     }
 
 end:
-    arena_release(&arena);
+    arena_release(&ast_arena);
+    arena_release(&mcir_arena);
+    mcir_ctx_release(&mctx);
     buffer_release(&report);
     buffer_release(&decls);
     buffer_release(&spans);

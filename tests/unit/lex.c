@@ -2,7 +2,6 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdlib.h>
-#include <setjmp.h>
 #include <string.h>
 #include <cmocka.h>
 
@@ -214,18 +213,6 @@ static void test_identifiers(void **state) {
     expect_text(&lx, TOKEN_IDENT, "__func__");
     expect_text(&lx, TOKEN_IDENT, "x");
     expect_text(&lx, TOKEN_IDENT, "_");
-    expect_kind(&lx, TOKEN_EOF);
-}
-
-static void test_identifiers_with_dollar(void **state) {
-    lex_t lx;
-    mk_lex(&lx, "$foo bar$ baz$qux $$ $ x$");
-    expect_text(&lx, TOKEN_IDENT, "$foo");
-    expect_text(&lx, TOKEN_IDENT, "bar$");
-    expect_text(&lx, TOKEN_IDENT, "baz$qux");
-    expect_text(&lx, TOKEN_IDENT, "$$");
-    expect_text(&lx, TOKEN_IDENT, "$");
-    expect_text(&lx, TOKEN_IDENT, "x$");
     expect_kind(&lx, TOKEN_EOF);
 }
 
@@ -1192,7 +1179,6 @@ int main(void) {
 
         /* Identifiers */
         cmocka_unit_test(test_identifiers),
-        cmocka_unit_test(test_identifiers_with_dollar),
         cmocka_unit_test(test_identifier_underscore_only),
         cmocka_unit_test(test_identifier_after_number),
 
