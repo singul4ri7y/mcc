@@ -1,9 +1,8 @@
 /*
  * Unit tests for include/utils/map.h and src/utils/map.c.
  *
- * The map is a two-level bucketized cuckoo has table. Keys are either
- * fixed-size blobs or copied C strings, and values are fixed-size blobs.
- * Every public entry point and both convenience macros are covered here.
+ * The map is a two-level bucketized cuckoo hash table. Keys are either
+ * fixed-size blobs or copied byte strings, and values are fixed-size blobs.
  */
 
 #include <stdarg.h>
@@ -16,27 +15,68 @@
 #include <string.h>
 #include <cmocka.h>
 
+/* The normal build also links src/utils/map.c. Give the instrumented
+   copy distinct names in both its declarations and its definitions. */
+#define map_create     map_test_create
+#define map_str_eq_fn  map_test_str_eq_fn
+#define map_set        map_test_set
+#define map_get        map_test_get
+#define map_fuckoff    map_test_fuckoff
+#define map_reset      map_test_reset
+#define map_release    map_test_release
 #include "utils/map.h"
 #include "status.h"
 
-/* Mirrors map.c's first_hasher(), used only to predict bucket/fingerprint
-   placement in the SIMD-specific tests. */
-#include "utils/vendor/rapidhash/rapidhash.h"
+/* Count allocations and inject failures only in the map implementation.
+   Allocation numbers start at one. Including map.c also exposes rehash()
+   to these tests without changing the public API. */
+static size_t allocation_attempts;
+static size_t allocation_to_fail;
+static size_t live_allocations;
 
-/* Mirrors map.c's second_hasher(), used only to pick an eviction key whose
-   alternate bucket is not full. */
-#define XXH_INLINE_ALL
-#include "utils/vendor/xxhash/xxhash.h"
+static void map_test_fail_allocation(size_t allocation) {
+    allocation_attempts = 0;
+    allocation_to_fail = allocation;
+}
 
-#if defined(__unix__) || defined(__APPLE__)
-#define MAP_TEST_HAVE_FORK 1
-#include <signal.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#else
-#define MAP_TEST_HAVE_FORK 0
-#endif
+static void map_test_allow_allocations(void) {
+    allocation_to_fail = 0;
+}
+
+static int reset_fault_injection(void **state) {
+    map_test_allow_allocations();
+    return 0;
+}
+
+static size_t map_test_allocation_attempts(void) {
+    return allocation_attempts;
+}
+
+static size_t map_test_live_allocations(void) {
+    return live_allocations;
+}
+
+static void *map_test_malloc(size_t size) {
+    allocation_attempts++;
+    if(allocation_attempts == allocation_to_fail) return NULL;
+    void *ptr = malloc(size);
+    if(ptr != NULL) live_allocations++;
+    return ptr;
+}
+
+static void map_test_free(void *ptr) {
+    if(ptr != NULL) live_allocations--;
+    free(ptr);
+}
+
+/* The private remove() helper would conflict with stdio.h's remove(). */
+#define remove map_test_remove
+#define malloc map_test_malloc
+#define free map_test_free
+#include "../../src/utils/map.c"
+#undef malloc
+#undef free
+#undef remove
 
 /* Mirrors MAP_ELEMENTS_PER_BUCKET and MAP_EMPTY_CONTROL_BYTE from map.c.
    They are private implementation constants, not part of map.h. */
@@ -66,11 +106,23 @@ static bool int_eq_fn(
     return memcmp(key, matched_key, size) == 0;
 }
 
+/* Check the lookup before dereferencing it, evaluating it only once. */
+#define assert_int_value(result, expected) do {         \
+    const int *actual_ = (result);                     \
+    assert_non_null(actual_);                          \
+    assert_int_equal(*actual_, (expected));            \
+} while(0)
+
+/* All keys share both full hashes. This exercises equality even on misses. */
+static map_key_t constant_hash(const void *restrict data, size_t size) {
+    return 0;
+}
+
 static unsigned int g_initial_hash_calls = 0;
 
 static map_key_t pair_initial_hash(const void *restrict data, size_t size) {
     const pair_key_t *key = (const pair_key_t *) data;
-    (void) size;
+    assert_int_equal(size, sizeof(*key));
     g_initial_hash_calls++;
     return (map_key_t) (uint32_t) key->id;
 }
@@ -80,7 +132,7 @@ static bool pair_eq_fn(
 ) {
     const pair_key_t *left = (const pair_key_t *) key;
     const pair_key_t *right = (const pair_key_t *) matched_key;
-    (void) size;
+    assert_int_equal(size, sizeof(*left));
     return left->id == right->id;
 }
 
@@ -117,34 +169,20 @@ static const char *first_stored_string_key(const map_t *restrict map) {
     size_t total = (size_t) map->nbuckets * TEST_BUCKET_ELEMENTS;
 
     for(size_t i = 0; i < total; i++) {
-        if(map->ctrl[i] != TEST_EMPTY_CTRL)
-            return ((char *const *) map->keys)[i];
+        if(map->ctrl[i] != TEST_EMPTY_CTRL) {
+            const char *stored;
+            memcpy(&stored, (const char *) map->keys + i * map->key_n,
+                sizeof(stored));
+            return stored;
+        }
     }
 
     return NULL;
 }
 
-/* Exact copy of fingerprint() from map.c. The SIMD tests need to predict
-   which control byte value a key gets before inserting it. */
-static uint8_t test_fingerprint(map_hash_t hash) {
-    int shift = 0x39;
-    uint8_t fprint = (hash >> shift) & 0x7F;
-
-    while(fprint == 0x7F && --shift)
-        fprint = (hash >> shift) & 0x7F;
-
-    if(fprint == 0xFF) fprint = 0x00;
-
-    return fprint;
-}
-
-/* Collects deterministic integer keys whose first hash lands in bucket 0.
-   With unique_fingerprint set, every key also has a different fingerprint,
-   which lets a single bucket fill all 32 control-byte positions exactly
-   once. This is what makes the SIMD mask test exhaustive. */
-static size_t collect_bucket_zero_keys(
-    int *restrict keys, size_t want, bool unique_fingerprint
-) {
+/* Select ordinary seven-bit fingerprints so the expected control bytes
+   are independent of map.c's handling of the reserved 0x7f pattern. */
+static size_t collect_bucket_zero_keys(int *restrict keys, size_t want) {
     bool seen[128] = { false };
     size_t found = 0;
     int candidate = 0;
@@ -155,8 +193,8 @@ static size_t collect_bucket_zero_keys(
 
         if((hash & (MAP_INIT_BUCKET_COUNT - 1)) != 0) continue;
 
-        uint8_t fprint = test_fingerprint(hash);
-        if(unique_fingerprint && seen[fprint]) continue;
+        uint8_t fprint = hash >> 57;
+        if(fprint == 0x7F || seen[fprint]) continue;
 
         seen[fprint] = true;
         keys[found++] = candidate - 1;
@@ -165,9 +203,7 @@ static size_t collect_bucket_zero_keys(
     return found;
 }
 
-/* Collects integer keys sharing bucket 0 and one fingerprint. Storing two
-   of them puts equal control bytes at two positions, so find() must return
-   both candidates and fetch()/existing() must disambiguate by full hash. */
+/* The fingerprint matches multiple slots. find() filters by full hash. */
 static size_t collect_same_fingerprint_keys(
     int *restrict keys, size_t want
 ) {
@@ -181,7 +217,8 @@ static size_t collect_same_fingerprint_keys(
 
         if((hash & (MAP_INIT_BUCKET_COUNT - 1)) != 0) continue;
 
-        uint8_t fprint = test_fingerprint(hash);
+        uint8_t fprint = hash >> 57;
+        if(fprint == 0x7F) continue;
         if(found == 0) target = fprint;
         else if(fprint != target) continue;
 
@@ -189,32 +226,6 @@ static size_t collect_same_fingerprint_keys(
     }
 
     return found;
-}
-
-/* Finds a bucket-0 key whose alternate hash bucket is not 0. Inserting it
-   after filling bucket 0 evicts one entry into a non-full bucket, which
-   exercises the high control-bit (second hash) lookup path without causing
-   a rehash. */
-static int find_eviction_key(const int *restrict exclude, size_t count) {
-    for(int candidate = 0; candidate < 2000000; candidate++) {
-        map_hash_t first = rapidhash(&candidate, sizeof(candidate));
-        if((first & (MAP_INIT_BUCKET_COUNT - 1)) != 0) continue;
-
-        map_hash_t second = XXH3_64bits(&candidate, sizeof(candidate));
-        if((second & (MAP_INIT_BUCKET_COUNT - 1)) == 0) continue;
-
-        bool used = false;
-        for(size_t i = 0; i < count; i++) {
-            if(exclude[i] == candidate) {
-                used = true;
-                break;
-            }
-        }
-
-        if(!used) return candidate;
-    }
-
-    return -1;
 }
 
 /******************************************************************************/
@@ -246,53 +257,20 @@ static void test_create_fixed_map_sets_fields(void **state) {
     map_release(&map);
 }
 
-/* For a string map the stored key is always a pointer, so a key_n smaller
-   than sizeof(char *) must be raised to pointer size. Otherwise insert()
-   would copy only part of the pointer and corrupt every key. */
+/* String slots hold exactly one pointer regardless of the supplied size. */
 static void test_create_string_map_forces_pointer_key_size(void **state) {
-    map_t map;
-    status_t status = map_create(&map, NULL, map_str_eq_fn, 1,
-        sizeof(int), 0, true);
-
-    assert_int_equal(status, STATUS_OK);
-    assert_true(map.is_str_key);
-    assert_int_equal(map.key_n, sizeof(char *));
-
-    map_release(&map);
-
-    /* Zero is also legal for a string map and must become pointer size. */
-    status = map_create(&map, NULL, map_str_eq_fn, 0, sizeof(int), 0,
-        true);
-    assert_int_equal(status, STATUS_OK);
-    assert_int_equal(map.key_n, sizeof(char *));
-    map_release(&map);
-}
-
-/* A key size larger than a pointer is legal for string maps; the extra
-   bytes are reserved per slot, so map_create must not shrink it. */
-static void test_create_string_map_keeps_larger_key_n(void **state) {
-    map_t map;
-    uint32_t key_n = (uint32_t) sizeof(char *) + 8;
-    status_t status = map_create(&map, NULL, map_str_eq_fn, key_n,
-        sizeof(int), 0, true);
-
-    assert_int_equal(status, STATUS_OK);
-    assert_int_equal(map.key_n, key_n);
-
-    map_release(&map);
-}
-
-/* A user-provided initial hasher is optional. When supplied it must be
-   stored verbatim and later used by map_set/map_get/map_fuckoff. */
-static void test_create_stores_custom_initial_hasher(void **state) {
-    map_t map;
-    status_t status = map_create(&map, pair_initial_hash, int_eq_fn,
-        sizeof(pair_key_t), sizeof(int), 0, false);
-
-    assert_int_equal(status, STATUS_OK);
-    assert_true(map.hasher == pair_initial_hash);
-
-    map_release(&map);
+    const uint32_t sizes[] = { 0, 1, sizeof(void *), sizeof(void *) + 8 };
+    for(size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        map_t map;
+        int value = 7;
+        assert_int_equal(map_create(&map, NULL, map_str_eq_fn, sizes[i],
+            sizeof(int), 0, true), STATUS_OK);
+        assert_true(map.is_str_key);
+        assert_int_equal(map.key_n, sizeof(void *));
+        assert_int_equal(MAP_SET(&map, "alpha", &value), STATUS_OK);
+        assert_int_value(MAP_GET(&map, "alpha"), value);
+        map_release(&map);
+    }
 }
 
 /* kicks == 0 is the documented "use the default" sentinel. A value of one
@@ -381,6 +359,9 @@ static void test_map_macro_creates_string_map(void **state) {
     assert_true(map.is_str_key);
     assert_int_equal(map.key_n, sizeof(char *));
     assert_int_equal(map.value_n, sizeof(int));
+    assert_true(map.eq == map_str_eq_fn);
+    assert_null(map.hasher);
+    assert_int_equal(map.kicks, MAP_DEFAULT_CUCKOO_KICK_COUNT);
 
     map_release(&map);
 }
@@ -402,13 +383,11 @@ static void test_str_eq_fn_unequal_same_size(void **state) {
     assert_false(map_str_eq_fn("world", &stored, 5));
 }
 
-/* Equality is bounded by size. A shorter query compares only its own bytes,
-   which is why map_set() always passes the full length. This documents the
-   helper's contract rather than a map bug. */
+/* The standalone callback compares exactly the supplied byte count. */
 static void test_str_eq_fn_bounded_prefix(void **state) {
     const char *stored = "hello";
-    assert_true(map_str_eq_fn("hell", &stored, 4));
-    assert_false(map_str_eq_fn("hell", &stored, 5));
+    assert_true(map_str_eq_fn("hellX", &stored, 4));
+    assert_false(map_str_eq_fn("hellX", &stored, 5));
 }
 
 /* String maps support arbitrary buffers, not only NUL-terminated text, so
@@ -418,7 +397,7 @@ static void test_str_eq_fn_embedded_nul_bytes(void **state) {
     const char *stored = stored_bytes;
 
     assert_true(map_str_eq_fn(stored_bytes, &stored, 5));
-    assert_false(map_str_eq_fn("ab\0cd", &stored, 5));
+    assert_false(map_str_eq_fn("a\0bcX", &stored, 5));
 }
 
 /* Both pointers and a zero length are invalid inputs and must return false
@@ -448,29 +427,9 @@ static void test_fixed_set_get_single(void **state) {
     int *got = (int *) map_get(&map, &key, sizeof(key));
 
     assert_non_null(got);
+    assert_ptr_not_equal(got, &value);
     assert_int_equal(*got, 7);
     assert_int_equal(occupied_count(&map), 1);
-
-    map_release(&map);
-}
-
-/* Inserting many distinct keys must preserve every value, not only the last
-   one, and must keep one occupied slot per unique key. */
-static void test_fixed_set_get_many(void **state) {
-    map_t map;
-    assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
-        sizeof(int), 0, false), STATUS_OK);
-
-    for(int i = 0; i < 1000; i++) {
-        assert_int_equal(map_set(&map, &i, sizeof(i), &i), STATUS_OK);
-    }
-    assert_int_equal(occupied_count(&map), 1000);
-
-    for(int i = 0; i < 1000; i++) {
-        int *got = (int *) map_get(&map, &i, sizeof(i));
-        assert_non_null(got);
-        assert_int_equal(*got, i);
-    }
 
     map_release(&map);
 }
@@ -583,15 +542,15 @@ static void test_fixed_get_missing(void **state) {
    size is a caller error and must not hash a truncated/oversized key. */
 static void test_fixed_size_mismatch_rejected(void **state) {
     map_t map;
-    int key = 100;
+    uint32_t key = 100;
     int value = 1;
-    assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
+    assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(key),
         sizeof(int), 0, false), STATUS_OK);
 
-    assert_int_equal(map_set(&map, &key, sizeof(short), &value),
+    assert_int_equal(map_set(&map, &key, sizeof(key) - 1, &value),
         STATUS_INVARG);
-    assert_null(map_get(&map, &key, sizeof(short)));
-    assert_false(map_fuckoff(&map, &key, sizeof(short)));
+    assert_null(map_get(&map, &key, sizeof(key) - 1));
+    assert_false(map_fuckoff(&map, &key, sizeof(key) - 1));
     assert_int_equal(occupied_count(&map), 0);
 
     map_release(&map);
@@ -662,7 +621,7 @@ static void test_fixed_custom_hash_and_equality(void **state) {
         sizeof(pair_key_t), sizeof(int), 0, false), STATUS_OK);
 
     assert_int_equal(map_set(&map, &key, sizeof(key), &value), STATUS_OK);
-    assert_true(g_initial_hash_calls > 0);
+    assert_int_equal(g_initial_hash_calls, 1);
 
     int *got = (int *) map_get(&map, &equivalent, sizeof(equivalent));
     assert_non_null(got);
@@ -672,12 +631,12 @@ static void test_fixed_custom_hash_and_equality(void **state) {
     value = 71;
     assert_int_equal(map_set(&map, &equivalent, sizeof(equivalent),
         &value), STATUS_OK);
-    got = (int *) map_get(&map, &key, sizeof(key));
-    assert_int_equal(*got, 71);
+    assert_int_value(map_get(&map, &key, sizeof(key)), 71);
     assert_int_equal(occupied_count(&map), 1);
 
     assert_true(map_fuckoff(&map, &equivalent, sizeof(equivalent)));
     assert_null(map_get(&map, &key, sizeof(key)));
+    assert_int_equal(g_initial_hash_calls, 7);
 
     map_release(&map);
 }
@@ -703,27 +662,6 @@ static void test_string_macro_set_get(void **state) {
     map_release(&map);
 }
 
-/* Updating an existing string key must reuse the slot and replace only the
-   value. It must not append a second copy of the key. */
-static void test_string_update_existing_keeps_one_entry(void **state) {
-    map_t map;
-    int value = 1;
-    assert_int_equal(MAP_CREATE(&map, int), STATUS_OK);
-
-    assert_int_equal(MAP_SET(&map, "key", &value), STATUS_OK);
-    size_t before = occupied_count(&map);
-
-    value = 2;
-    assert_int_equal(MAP_SET(&map, "key", &value), STATUS_OK);
-    assert_int_equal(occupied_count(&map), before);
-
-    int *got = (int *) MAP_GET(&map, "key");
-    assert_non_null(got);
-    assert_int_equal(*got, 2);
-
-    map_release(&map);
-}
-
 /* String maps must copy the key, not retain the caller's pointer. The test
    also inspects the stored pointer so a future implementation that aliases
    caller memory is caught immediately. */
@@ -738,7 +676,7 @@ static void test_string_key_is_copied(void **state) {
 
     assert_non_null(stored);
     assert_ptr_not_equal(stored, key);
-    assert_memory_equal(stored, "alpha", 5);
+    assert_memory_equal(stored, "alpha", strlen("alpha"));
 
     strcpy(key, "omega");
     int *got = (int *) MAP_GET(&map, "alpha");
@@ -852,35 +790,9 @@ static void test_string_case_sensitive(void **state) {
     assert_int_equal(MAP_SET(&map, "name", &lower), STATUS_OK);
     assert_int_equal(MAP_SET(&map, "Name", &upper), STATUS_OK);
 
-    assert_int_equal(*(int *) MAP_GET(&map, "name"), 1);
-    assert_int_equal(*(int *) MAP_GET(&map, "Name"), 2);
+    assert_int_value(MAP_GET(&map, "name"), 1);
+    assert_int_value(MAP_GET(&map, "Name"), 2);
     assert_int_equal(occupied_count(&map), 2);
-
-    map_release(&map);
-}
-
-/* String-key maps reject the same NULL inputs as fixed-key maps. */
-static void test_string_set_null_arguments(void **state) {
-    map_t map;
-    int value = 3;
-    assert_int_equal(MAP_CREATE(&map, int), STATUS_OK);
-
-    assert_int_equal(map_set(NULL, "key", 3, &value), STATUS_NOARG);
-    assert_int_equal(map_set(&map, NULL, 3, &value), STATUS_NOARG);
-    assert_int_equal(map_set(&map, "key", 0, &value), STATUS_NOARG);
-    assert_int_equal(map_set(&map, "key", 3, NULL), STATUS_NOARG);
-
-    map_release(&map);
-}
-
-/* String-key lookups also return NULL for invalid arguments. */
-static void test_string_get_null_arguments(void **state) {
-    map_t map;
-    assert_int_equal(MAP_CREATE(&map, int), STATUS_OK);
-
-    assert_null(map_get(NULL, "key", 3));
-    assert_null(map_get(&map, NULL, 3));
-    assert_null(map_get(&map, "key", 0));
 
     map_release(&map);
 }
@@ -919,7 +831,7 @@ static void test_string_duplicate_pointer_updates(void **state) {
     assert_int_equal(MAP_SET(&map, second, &value), STATUS_OK);
 
     assert_int_equal(occupied_count(&map), 1);
-    assert_int_equal(*(int *) MAP_GET(&map, "duplicate"), 2);
+    assert_int_value(MAP_GET(&map, "duplicate"), 2);
 
     map_release(&map);
 }
@@ -957,7 +869,7 @@ static void test_delete_fixed_missing(void **state) {
     assert_int_equal(map_set(&map, &key, sizeof(key), &value), STATUS_OK);
     assert_false(map_fuckoff(&map, &missing, sizeof(missing)));
     assert_int_equal(occupied_count(&map), 1);
-    assert_int_equal(*(int *) map_get(&map, &key, sizeof(key)), 40);
+    assert_int_value(map_get(&map, &key, sizeof(key)), 40);
 
     map_release(&map);
 }
@@ -986,7 +898,7 @@ static void test_delete_string_missing(void **state) {
     assert_int_equal(MAP_SET(&map, "keep-me", &value), STATUS_OK);
     assert_false(map_fuckoff(&map, "remove-me", 9));
     assert_int_equal(occupied_count(&map), 1);
-    assert_int_equal(*(int *) MAP_GET(&map, "keep-me"), 9);
+    assert_int_value(MAP_GET(&map, "keep-me"), 9);
 
     map_release(&map);
 }
@@ -1058,8 +970,8 @@ static void test_delete_all_then_reuse(void **state) {
             STATUS_OK);
     }
     assert_int_equal(occupied_count(&map), 100);
-    int key = 57;
-    assert_int_equal(*(int *) map_get(&map, &key, sizeof(key)), 57);
+    for(int i = 0; i < 100; i++)
+        assert_int_value(map_get(&map, &i, sizeof(i)), i);
 
     map_release(&map);
 }
@@ -1089,7 +1001,7 @@ static void test_delete_and_reinsert_cycles(void **state) {
         int value = cycle;
         snprintf(key, sizeof(key), "cycle-%d", cycle);
         assert_int_equal(MAP_SET(&map, key, &value), STATUS_OK);
-        assert_int_equal(*(int *) MAP_GET(&map, key), cycle);
+        assert_int_value(MAP_GET(&map, key), cycle);
         assert_true(map_fuckoff(&map, key, strlen(key)));
         assert_null(MAP_GET(&map, key));
     }
@@ -1114,80 +1026,64 @@ static void test_reset_empty_fixed_map(void **state) {
     assert_int_equal(occupied_count(&map), 0);
 
     assert_int_equal(map_set(&map, &key, sizeof(key), &value), STATUS_OK);
-    assert_int_equal(*(int *) map_get(&map, &key, sizeof(key)), 2);
+    assert_int_value(map_get(&map, &key, sizeof(key)), 2);
 
     map_release(&map);
 }
 
-/* KNOWN FAILURE: map_reset() passes sizeof(total_size) to memset(), so only
-   the first sizeof(size_t) control bytes are cleared. All other entries
-   remain live and map_get() still returns them. The test records both
-   symptoms: the occupied count is non-zero and an old key is still found.
-   Observed on x86-64: after_reset is 92 instead of 0 (8 of 100 slots were
-   cleared). Source is intentionally not modified. */
+/* Probe every old key, including slots beyond the initial capacity. */
 static void test_reset_clears_fixed_map(void **state) {
     map_t map;
-    int values[100];
     assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
         sizeof(int), 0, false), STATUS_OK);
+    for(int i = 0; i < 1000; i++)
+        assert_int_equal(map_set(&map, &i, sizeof(i), &i), STATUS_OK);
 
-    for(int i = 0; i < 100; i++) {
-        values[i] = i;
-        assert_int_equal(map_set(&map, &i, sizeof(i), &values[i]),
-            STATUS_OK);
-    }
-
-    /* Precondition: entries live beyond the first 8 ctrl bytes, otherwise
-       this test could accidentally pass on a machine with a tiny table. */
-    assert_true(occupied_count(&map) > sizeof(size_t));
-
+    assert_true(map.nbuckets > MAP_INIT_BUCKET_COUNT);
+    assert_int_equal(occupied_count(&map), 1000);
     map_reset(&map);
-    size_t after_reset = occupied_count(&map);
-    int *still_there = (int *) map_get(&map, &values[99], sizeof(int));
-    bool found_after_reset = still_there != NULL;
+    assert_int_equal(occupied_count(&map), 0);
+    for(int i = 0; i < 1000; i++)
+        assert_null(map_get(&map, &i, sizeof(i)));
 
     map_release(&map);
-
-    assert_int_equal(after_reset, 0);
-    assert_false(found_after_reset);
 }
 
-/* KNOWN FAILURE AND KNOWN LEAK: the same truncated memset leaves most string
-   entries alive. The first sizeof(size_t) slots lose their ctrl bytes, so
-   map_release() can no longer see them and their key copies leak. Releasing
-   before the assertions keeps the failure report limited to the source
-   bug instead of leaking the whole map. Observed on x86-64: after_reset is
-   92 instead of 0 and LeakSanitizer reports 8 leaked key copies. */
+/* Reset owns all live string copies, including those moved by rehash.
+   Deleted slots must be skipped. ASan/LSan check both frees and leaks. */
 static void test_reset_clears_string_map(void **state) {
     map_t map;
     char key[32];
     assert_int_equal(MAP_CREATE(&map, int), STATUS_OK);
 
-    for(int i = 0; i < 100; i++) {
-        int value = i;
+    for(int i = 0; i < 1000; i++) {
         snprintf(key, sizeof(key), "reset-%d", i);
-        assert_int_equal(MAP_SET(&map, key, &value), STATUS_OK);
+        assert_int_equal(MAP_SET(&map, key, &i), STATUS_OK);
     }
-
-    assert_true(occupied_count(&map) > sizeof(size_t));
+    assert_true(map.nbuckets > MAP_INIT_BUCKET_COUNT);
+    for(int i = 0; i < 1000; i += 4) {
+        snprintf(key, sizeof(key), "reset-%d", i);
+        assert_true(map_fuckoff(&map, key, strlen(key)));
+    }
+    assert_int_equal(occupied_count(&map), 750);
 
     map_reset(&map);
-    size_t after_reset = occupied_count(&map);
+    assert_int_equal(occupied_count(&map), 0);
+    for(int i = 0; i < 1000; i++) {
+        snprintf(key, sizeof(key), "reset-%d", i);
+        assert_null(MAP_GET(&map, key));
+    }
 
-    snprintf(key, sizeof(key), "reset-%d", 99);
-    int *still_there = (int *) MAP_GET(&map, key);
-    bool found_after_reset = still_there != NULL;
-
+    map_reset(&map);
+    int value = -1;
+    assert_int_equal(MAP_SET(&map, "reset-1", &value), STATUS_OK);
+    assert_int_value(MAP_GET(&map, "reset-1"), value);
+    assert_int_equal(occupied_count(&map), 1);
     map_release(&map);
-
-    assert_int_equal(after_reset, 0);
-    assert_false(found_after_reset);
 }
 
-/* Even though the current reset is incomplete, a reset fixed-key map must
-   remain usable: setting the key again succeeds and returns the new value.
-   A fixed key is used here so this test does not allocate string storage
-   and therefore does not add another leak to the reset bug report. */
+/* Require a fresh insertion. Updating a surviving entry would hide a
+   broken reset. */
 static void test_reset_then_set_works(void **state) {
     map_t map;
     int key = 1;
@@ -1197,55 +1093,18 @@ static void test_reset_then_set_works(void **state) {
 
     assert_int_equal(map_set(&map, &key, sizeof(key), &value), STATUS_OK);
     map_reset(&map);
+    assert_null(map_get(&map, &key, sizeof(key)));
+    assert_false(map_fuckoff(&map, &key, sizeof(key)));
 
     value = 2;
     assert_int_equal(map_set(&map, &key, sizeof(key), &value), STATUS_OK);
-    assert_int_equal(*(int *) map_get(&map, &key, sizeof(key)), 2);
+    assert_int_value(map_get(&map, &key, sizeof(key)), 2);
 
     map_release(&map);
 }
 
-/* Calling reset twice in a row on an empty map must be a harmless no-op. */
-static void test_reset_twice_empty(void **state) {
-    map_t map;
-    assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
-        sizeof(int), 0, false), STATUS_OK);
-
-    map_reset(&map);
-    map_reset(&map);
-    assert_int_equal(occupied_count(&map), 0);
-
-    map_release(&map);
-}
-
-/* KNOWN FAILURE: map_reset() has no NULL check and dereferences the map
-   immediately. The fork keeps the crash in a child so cmocka can report
-   the failure and continue with the remaining tests. The parent expects a
-   normal zero exit; any signal or non-zero status fails the test.
-   Limitation: fork() is POSIX-only, Windows builds skip this check. */
 static void test_reset_null_does_not_crash(void **state) {
-#if MAP_TEST_HAVE_FORK
-    fflush(NULL);
-    pid_t pid = fork();
-    assert_true(pid >= 0);
-
-    if(pid == 0) {
-        /* cmocka and ASan install SIGSEGV handlers in the parent. Restore
-           the default disposition so the child dies immediately instead of
-           long-jumping back into cmocka and replaying the test list. */
-        signal(SIGSEGV, SIG_DFL);
-        signal(SIGABRT, SIG_DFL);
-        map_reset(NULL);
-        _exit(0);
-    }
-
-    int status = 0;
-    assert_int_equal(waitpid(pid, &status, 0), pid);
-    assert_true(WIFEXITED(status));
-    assert_int_equal(WEXITSTATUS(status), 0);
-#else
-    skip();
-#endif
+    map_reset(NULL);
 }
 
 /******************************************************************************/
@@ -1267,36 +1126,6 @@ static void test_release_empty_map(void **state) {
     assert_null(map.values);
 }
 
-/* Releasing a populated fixed map must free the table even with many
-   occupied slots; LeakSanitizer checks every allocation. */
-static void test_release_populated_fixed_map(void **state) {
-    map_t map;
-    assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
-        sizeof(int), 0, false), STATUS_OK);
-
-    for(int i = 0; i < 500; i++) {
-        assert_int_equal(map_set(&map, &i, sizeof(i), &i), STATUS_OK);
-    }
-
-    map_release(&map);
-}
-
-/* A populated string map owns one heap copy per key. Release must walk the
-   control bytes and free every copy; LeakSanitizer is the assertion here. */
-static void test_release_populated_string_map(void **state) {
-    map_t map;
-    char key[32];
-    assert_int_equal(MAP_CREATE(&map, int), STATUS_OK);
-
-    for(int i = 0; i < 500; i++) {
-        int value = i;
-        snprintf(key, sizeof(key), "release-%d", i);
-        assert_int_equal(MAP_SET(&map, key, &value), STATUS_OK);
-    }
-
-    map_release(&map);
-}
-
 /* Deleted string keys are already freed, so release must skip their empty
    slots. Releasing after a delete therefore proves there is no double free. */
 static void test_release_after_delete(void **state) {
@@ -1316,8 +1145,7 @@ static void test_release_null(void **state) {
     map_release(NULL);
 }
 
-/* A zeroed, never-created map must also be safe to release. This is the
-   state map_create leaves behind after an early argument failure. */
+/* A caller may zero-initialize a map before attempting creation. */
 static void test_release_zeroed_struct(void **state) {
     map_t map;
     memset(&map, 0, sizeof(map));
@@ -1353,23 +1181,9 @@ static void test_release_then_recreate(void **state) {
 
     assert_int_equal(MAP_CREATE(&map, int), STATUS_OK);
     assert_int_equal(MAP_SET(&map, "new", &value), STATUS_OK);
-    assert_non_null(MAP_GET(&map, "new"));
+    assert_null(MAP_GET(&map, "old"));
+    assert_int_value(MAP_GET(&map, "new"), value);
 
-    map_release(&map);
-}
-
-/* Releasing after several rehashes must free the final table, not the
-   original one; this catches stale pointers after map_t replacement. */
-static void test_release_after_many_rehashes(void **state) {
-    map_t map;
-    assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
-        sizeof(int), 0, false), STATUS_OK);
-
-    for(int i = 0; i < 2000; i++) {
-        assert_int_equal(map_set(&map, &i, sizeof(i), &i), STATUS_OK);
-    }
-
-    assert_true(map.nbuckets > MAP_INIT_BUCKET_COUNT);
     map_release(&map);
 }
 
@@ -1396,33 +1210,6 @@ static void test_growth_fixed_many_keys(void **state) {
         int *got = (int *) map_get(&map, &i, sizeof(i));
         assert_non_null(got);
         assert_int_equal(*got, i * 2);
-    }
-
-    map_release(&map);
-}
-
-/* String maps rehash by moving copied key pointers into the new key array.
-   Every pointer must still address the same text and every value must
-   still match its key. */
-static void test_growth_string_many_keys(void **state) {
-    map_t map;
-    char key[32];
-    assert_int_equal(MAP_CREATE(&map, int), STATUS_OK);
-
-    for(int i = 0; i < 1500; i++) {
-        int value = i + 1000;
-        snprintf(key, sizeof(key), "grow-%d", i);
-        assert_int_equal(MAP_SET(&map, key, &value), STATUS_OK);
-    }
-
-    assert_true(map.nbuckets > MAP_INIT_BUCKET_COUNT);
-    assert_int_equal(occupied_count(&map), 1500);
-
-    for(int i = 0; i < 1500; i++) {
-        snprintf(key, sizeof(key), "grow-%d", i);
-        int *got = (int *) MAP_GET(&map, key);
-        assert_non_null(got);
-        assert_int_equal(*got, i + 1000);
     }
 
     map_release(&map);
@@ -1467,8 +1254,9 @@ static void test_growth_preserves_updates(void **state) {
     }
 
     assert_int_equal(occupied_count(&map), before);
-    for(int i = 0; i < 1000; i += 10) {
-        assert_int_equal(*(int *) map_get(&map, &i, sizeof(i)), i + 5000);
+    for(int i = 0; i < 1000; i++) {
+        int expected = (i % 10 == 0) ? i + 5000 : i;
+        assert_int_value(map_get(&map, &i, sizeof(i)), expected);
     }
 
     map_release(&map);
@@ -1490,8 +1278,15 @@ static void test_growth_after_delete(void **state) {
     for(int i = 0; i < 1000; i++) {
         int *got = (int *) map_get(&map, &i, sizeof(i));
         if(i % 3 == 0) assert_null(got);
-        else assert_int_equal(*got, i);
+        else assert_int_value(got, i);
     }
+
+    for(int i = 0; i < 1000; i += 3) {
+        int updated = i + 1;
+        assert_int_equal(map_set(&map, &i, sizeof(i), &updated), STATUS_OK);
+    }
+    for(int i = 0; i < 1000; i++)
+        assert_int_value(map_get(&map, &i, sizeof(i)), i % 3 == 0 ? i + 1 : i);
 
     map_release(&map);
 }
@@ -1527,8 +1322,7 @@ static void test_growth_bucket_count_power_of_two(void **state) {
 static void test_match_all_bucket_positions(void **state) {
     map_t map;
     int keys[TEST_BUCKET_ELEMENTS];
-    size_t found = collect_bucket_zero_keys(keys,
-        TEST_BUCKET_ELEMENTS, true);
+    size_t found = collect_bucket_zero_keys(keys, TEST_BUCKET_ELEMENTS);
 
     assert_int_equal(found, TEST_BUCKET_ELEMENTS);
     assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
@@ -1546,7 +1340,7 @@ static void test_match_all_bucket_positions(void **state) {
 
     for(size_t i = 0; i < found; i++) {
         map_hash_t hash = rapidhash(&keys[i], sizeof(keys[i]));
-        assert_int_equal(map.ctrl[i], test_fingerprint(hash));
+        assert_int_equal(map.ctrl[i], hash >> 57);
         assert_int_equal(map.ctrl[i] & 0x80U, 0);
 
         int *got = (int *) map_get(&map, &keys[i], sizeof(keys[i]));
@@ -1563,13 +1357,19 @@ static void test_match_all_bucket_positions(void **state) {
    retrievable, which exercises the second-half of find(). */
 static void test_match_second_hash_after_eviction(void **state) {
     map_t map;
-    int keys[TEST_BUCKET_ELEMENTS];
-    size_t found = collect_bucket_zero_keys(keys,
-        TEST_BUCKET_ELEMENTS, true);
+    int keys[TEST_BUCKET_ELEMENTS + 1];
+    size_t found = TEST_BUCKET_ELEMENTS;
+    assert_int_equal(collect_bucket_zero_keys(keys, found + 1), found + 1);
 
-    assert_int_equal(found, TEST_BUCKET_ELEMENTS);
-    int extra = find_eviction_key(keys, found);
-    assert_true(extra >= 0);
+    /* The last resident of bucket zero gets kicked, not the extra key. */
+    size_t victim = 0;
+    while(victim < found && (XXH3_64bits(&keys[victim], sizeof(int))
+        & (MAP_INIT_BUCKET_COUNT - 1)) == 0) victim++;
+    assert_true(victim < found);
+    int evicted = keys[victim];
+    keys[victim] = keys[found - 1];
+    keys[found - 1] = evicted;
+    int extra = keys[found];
 
     assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
         sizeof(int), 0, false), STATUS_OK);
@@ -1586,7 +1386,12 @@ static void test_match_second_hash_after_eviction(void **state) {
 
     assert_int_equal(map.nbuckets, MAP_INIT_BUCKET_COUNT);
     assert_int_equal(occupied_count(&map), TEST_BUCKET_ELEMENTS + 1);
-    assert_true(second_hash_count(&map) > 0);
+    assert_int_equal(second_hash_count(&map), 1);
+    size_t bucket = XXH3_64bits(&evicted, sizeof(evicted))
+        & (MAP_INIT_BUCKET_COUNT - 1);
+    assert_true(map.ctrl[bucket * TEST_BUCKET_ELEMENTS] & 0x80U);
+    assert_int_equal(map.hash[bucket * TEST_BUCKET_ELEMENTS].y,
+        XXH3_64bits(&evicted, sizeof(evicted)));
 
     for(size_t i = 0; i < found; i++) {
         int *got = (int *) map_get(&map, &keys[i], sizeof(keys[i]));
@@ -1597,6 +1402,17 @@ static void test_match_second_hash_after_eviction(void **state) {
     int *got = (int *) map_get(&map, &extra, sizeof(extra));
     assert_non_null(got);
     assert_int_equal(*got, extra_value);
+
+    int updated = -1;
+    assert_int_equal(map_set(&map, &evicted, sizeof(evicted), &updated),
+        STATUS_OK);
+    assert_int_value(map_get(&map, &evicted, sizeof(evicted)), updated);
+    assert_int_equal(occupied_count(&map), found + 1);
+    assert_true(map_fuckoff(&map, &evicted, sizeof(evicted)));
+    assert_false(map_fuckoff(&map, &evicted, sizeof(evicted)));
+    assert_null(map_get(&map, &evicted, sizeof(evicted)));
+    assert_int_equal(second_hash_count(&map), 0);
+    assert_int_value(map_get(&map, &extra, sizeof(extra)), extra_value);
 
     map_release(&map);
 }
@@ -1639,16 +1455,23 @@ static void test_match_duplicate_fingerprint(void **state) {
     map_release(&map);
 }
 
+static bool unexpected_equality(
+    const void *restrict key, const void *restrict matched_key, size_t size
+) {
+    fail_msg("An absent fingerprint should skip equality");
+    return false;
+}
+
 /* A key in the same bucket but with a fingerprint that was never stored
    makes match() return zero. map_get must return NULL without relying on
    the key equality callback being called. */
 static void test_match_absent_fingerprint(void **state) {
     map_t map;
     int keys[2];
-    size_t found = collect_bucket_zero_keys(keys, 2, true);
+    size_t found = collect_bucket_zero_keys(keys, 2);
 
     assert_int_equal(found, 2);
-    assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
+    assert_int_equal(map_create(&map, NULL, unexpected_equality, sizeof(int),
         sizeof(int), 0, false), STATUS_OK);
 
     int value = 1;
@@ -1659,17 +1482,535 @@ static void test_match_absent_fingerprint(void **state) {
     map_release(&map);
 }
 
+/* Full hashes match, so equality must reject earlier entries and misses. */
+static void test_full_hash_collisions(void **state) {
+    for(int string_keys = 0; string_keys <= 1; string_keys++) {
+        map_t map;
+        char key[32];
+        assert_int_equal(map_create(&map, constant_hash,
+            string_keys ? map_str_eq_fn : int_eq_fn,
+            string_keys ? sizeof(char *) : sizeof(int), sizeof(int),
+            0, string_keys), STATUS_OK);
+
+        for(int i = 0; i < 40; i++) {
+            snprintf(key, sizeof(key), "collision-%02d", i);
+            assert_int_equal(map_set(&map, string_keys ? (void *) key : &i,
+                string_keys ? strlen(key) : sizeof(i), &i), STATUS_OK);
+        }
+        assert_int_equal(occupied_count(&map), 40);
+        for(int i = 0; i < 40; i++) {
+            snprintf(key, sizeof(key), "collision-%02d", i);
+            assert_int_value(map_get(&map, string_keys ? (void *) key : &i,
+                string_keys ? strlen(key) : sizeof(i)), i);
+        }
+
+        int missing = 99;
+        assert_null(map_get(&map, string_keys ? (void *) "collision-99" :
+            &missing, string_keys ? strlen("collision-99") : sizeof(missing)));
+        assert_false(map_fuckoff(&map,
+            string_keys ? (void *) "collision-99" : &missing,
+            string_keys ? strlen("collision-99") : sizeof(missing)));
+
+        for(int i = 0; i < 40; i++) {
+            int updated = i + 100;
+            snprintf(key, sizeof(key), "collision-%02d", i);
+            assert_int_equal(map_set(&map, string_keys ? (void *) key : &i,
+                string_keys ? strlen(key) : sizeof(i), &updated), STATUS_OK);
+        }
+        assert_int_equal(occupied_count(&map), 40);
+        /* Delete in reverse order to keep unequal candidates in each probe. */
+        for(int i = 39; i >= 0; i--) {
+            snprintf(key, sizeof(key), "collision-%02d", i);
+            assert_int_value(map_get(&map, string_keys ? (void *) key : &i,
+                string_keys ? strlen(key) : sizeof(i)), i + 100);
+            assert_true(map_fuckoff(&map, string_keys ? (void *) key : &i,
+                string_keys ? strlen(key) : sizeof(i)));
+            assert_null(map_get(&map, string_keys ? (void *) key : &i,
+                string_keys ? strlen(key) : sizeof(i)));
+            assert_int_equal(occupied_count(&map), i);
+        }
+        map_release(&map);
+    }
+}
+
+/* Cover every partial map_create allocation, for both ownership modes. */
+static void test_create_allocation_failures(void **state) {
+    size_t baseline = map_test_live_allocations();
+    for(int strings = 0; strings <= 1; strings++) {
+        for(size_t allocation = 1; allocation <= 4; allocation++) {
+            map_t map;
+            map_test_fail_allocation(allocation);
+            status_t result = map_create(&map, NULL,
+                strings ? map_str_eq_fn : int_eq_fn,
+                strings ? sizeof(char *) : sizeof(int), sizeof(int),
+                0, strings);
+            map_test_allow_allocations();
+            assert_int_equal(result, STATUS_NOMEM);
+            assert_int_equal(map_test_allocation_attempts(), allocation);
+            assert_int_equal(map_test_live_allocations(), baseline);
+        }
+    }
+}
+
+static void test_string_copy_allocation_failure(void **state) {
+    map_t map;
+    int value = 42;
+    size_t baseline = map_test_live_allocations();
+    assert_int_equal(MAP_CREATE(&map, int), STATUS_OK);
+    assert_int_equal(MAP_SET(&map, "existing", &value), STATUS_OK);
+    size_t live = map_test_live_allocations();
+    map_test_fail_allocation(1);
+    status_t result = MAP_SET(&map, "new-key", &value);
+    map_test_allow_allocations();
+    assert_int_equal(result, STATUS_NOMEM);
+    assert_int_equal(map_test_allocation_attempts(), 1);
+    assert_int_equal(map_test_live_allocations(), live);
+    assert_int_equal(occupied_count(&map), 1);
+    assert_int_value(MAP_GET(&map, "existing"), value);
+    assert_null(MAP_GET(&map, "new-key"));
+
+    /* Updating an existing key needs no new key allocation. */
+    map_test_fail_allocation(1);
+    value++;
+    result = MAP_SET(&map, "existing", &value);
+    map_test_allow_allocations();
+    assert_int_equal(result, STATUS_OK);
+    assert_int_equal(map_test_allocation_attempts(), 0);
+    assert_int_value(MAP_GET(&map, "existing"), value);
+    assert_int_equal(MAP_SET(&map, "new-key", &value), STATUS_OK);
+    map_release(&map);
+    assert_int_equal(map_test_live_allocations(), baseline);
+}
+
+static void check_rehash_entries(map_t *map, bool strings) {
+    char key[32];
+    assert_int_equal(occupied_count(map), 100);
+    for(int i = 0; i < 100; i++) {
+        snprintf(key, sizeof(key), "rehash-%d", i);
+        assert_int_value(map_get(map, strings ? (void *) key : &i,
+            strings ? strlen(key) : sizeof(i)), i);
+    }
+}
+
+/* Direct rehash failure must release only temporary storage. */
+static void test_rehash_allocation_failures(void **state) {
+    size_t baseline = map_test_live_allocations();
+    for(int strings = 0; strings <= 1; strings++) {
+        map_t map;
+        char key[32];
+        assert_int_equal(map_create(&map, NULL,
+            strings ? map_str_eq_fn : int_eq_fn,
+            strings ? sizeof(char *) : sizeof(int), sizeof(int),
+            0, strings), STATUS_OK);
+        for(int i = 0; i < 100; i++) {
+            snprintf(key, sizeof(key), "rehash-%d", i);
+            assert_int_equal(map_set(&map, strings ? (void *) key : &i,
+                strings ? strlen(key) : sizeof(i), &i), STATUS_OK);
+        }
+        map_t original = map;
+        size_t live = map_test_live_allocations();
+        for(size_t allocation = 1; allocation <= 4; allocation++) {
+            map_test_fail_allocation(allocation);
+            status_t result = rehash(&map);
+            map_test_allow_allocations();
+            assert_int_equal(result, STATUS_NOMEM);
+            assert_int_equal(map_test_allocation_attempts(), allocation);
+            assert_int_equal(map_test_live_allocations(), live);
+            assert_ptr_equal(map.keys, original.keys);
+            assert_ptr_equal(map.values, original.values);
+            assert_ptr_equal(map.ctrl, original.ctrl);
+            assert_ptr_equal(map.hash, original.hash);
+            assert_int_equal(map.nbuckets, original.nbuckets);
+            check_rehash_entries(&map, strings);
+        }
+        assert_int_equal(rehash(&map), STATUS_OK);
+        assert_int_equal(map.nbuckets, original.nbuckets * 2);
+        check_rehash_entries(&map, strings);
+        map_reset(&map);
+        map_release(&map);
+        assert_int_equal(map_test_live_allocations(), baseline);
+    }
+}
+
+static map_key_t integer_initial_hash(const void *restrict data, size_t size) {
+    return (map_key_t) *(const int *) data;
+}
+
+static map_key_t decimal_initial_hash(const void *restrict data, size_t size) {
+    const unsigned char *digits = data;
+    map_key_t result = 0;
+    for(size_t i = 0; i < size; i++) {
+        assert_true(digits[i] >= '0' && digits[i] <= '9');
+        result = result * 10 + (digits[i] - '0');
+    }
+    return result;
+}
+
+/* Fill two distinct candidate buckets with different full hashes. Doubling
+   the table can separate these keys, allowing a successful retry. */
+static void find_growth_keys(int keys[65]) {
+    size_t found = 0;
+    for(int candidate = 0; candidate < 100000 && found < 65; candidate++) {
+        map_key_t initial = (map_key_t) candidate;
+        if((rapidhash(&initial, sizeof(initial)) & 7) == 0 &&
+            (XXH3_64bits(&initial, sizeof(initial)) & 7) == 1)
+            keys[found++] = candidate;
+    }
+    assert_int_equal(found, 65);
+}
+
+static void check_growth_rollback(bool strings) {
+    int keys[65];
+    find_growth_keys(keys);
+    size_t baseline = map_test_live_allocations();
+    const uint32_t kicks[] = { 2, 1, 3, 8, MAP_MAX_CUCKOO_KICK_COUNT };
+    for(size_t limit = 0; limit < sizeof(kicks) / sizeof(kicks[0]); limit++) {
+        for(size_t allocation = 1; allocation <= 4; allocation++) {
+            map_t map;
+            char key[32];
+            assert_int_equal(map_create(&map,
+                strings ? decimal_initial_hash : integer_initial_hash,
+                strings ? map_str_eq_fn : int_eq_fn,
+                strings ? sizeof(char *) : sizeof(int), sizeof(int),
+                kicks[limit], strings), STATUS_OK);
+            for(int i = 0; i < 64; i++) {
+                snprintf(key, sizeof(key), "%d", keys[i]);
+                assert_int_equal(map_set(&map, strings ? (void *) key : &keys[i],
+                    strings ? strlen(key) : sizeof(keys[i]), &i), STATUS_OK);
+            }
+            assert_int_equal(map.nbuckets, MAP_INIT_BUCKET_COUNT);
+            assert_int_equal(occupied_count(&map), 64);
+            map_t original = map;
+            size_t live = map_test_live_allocations();
+            int value = 64;
+            snprintf(key, sizeof(key), "%d", keys[64]);
+            map_test_fail_allocation(allocation + strings);
+            status_t result = map_set(&map,
+                strings ? (void *) key : &keys[64],
+                strings ? strlen(key) : sizeof(keys[64]), &value);
+            map_test_allow_allocations();
+            assert_int_equal(result, STATUS_NOMEM);
+            assert_int_equal(map_test_allocation_attempts(), allocation + strings);
+            assert_int_equal(map_test_live_allocations(), live);
+            assert_int_equal(map.nbuckets, original.nbuckets);
+            assert_ptr_equal(map.keys, original.keys);
+            assert_ptr_equal(map.values, original.values);
+            assert_ptr_equal(map.ctrl, original.ctrl);
+            assert_ptr_equal(map.hash, original.hash);
+            assert_int_equal(occupied_count(&map), 64);
+            /* Check the attempted value is absent before looking up a string
+               whose temporary copy has already been freed on failure. */
+            if(strings) {
+                for(size_t slot = 0; slot < map.nbuckets * TEST_BUCKET_ELEMENTS; slot++)
+                    if(map.ctrl[slot] != TEST_EMPTY_CTRL)
+                        assert_int_not_equal(((int *) map.values)[slot], value);
+            }
+            assert_null(map_get(&map, strings ? (void *) key : &keys[64],
+                strings ? strlen(key) : sizeof(keys[64])));
+            for(int i = 0; i < 64; i++) {
+                snprintf(key, sizeof(key), "%d", keys[i]);
+                assert_int_value(map_get(&map, strings ? (void *) key : &keys[i],
+                    strings ? strlen(key) : sizeof(keys[i])), i);
+            }
+            snprintf(key, sizeof(key), "%d", keys[64]);
+            assert_int_equal(map_set(&map, strings ? (void *) key : &keys[64],
+                strings ? strlen(key) : sizeof(keys[64]), &value), STATUS_OK);
+            assert_true(map.nbuckets > original.nbuckets);
+            assert_int_equal(occupied_count(&map), 65);
+            for(int i = 0; i <= 64; i++) {
+                snprintf(key, sizeof(key), "%d", keys[i]);
+                assert_int_value(map_get(&map, strings ? (void *) key : &keys[i],
+                    strings ? strlen(key) : sizeof(keys[i])), i);
+            }
+            map_release(&map);
+            assert_int_equal(map_test_live_allocations(), baseline);
+        }
+    }
+}
+
+static void test_set_growth_allocation_failures(void **state) {
+    check_growth_rollback(false);
+}
+
+static void test_string_growth_failure_preserves_keys(void **state) {
+    check_growth_rollback(true);
+}
+
+/* Build a valid source layout whose reinsert order needs another rehash.
+   Buckets 0 and 1 fill before the final key in bucket 2 is visited. That key
+   first evicts from 0, then from 1, exhausting the single allowed kick. */
+static void test_recursive_rehash_allocation_failures(void **state) {
+    int keys[65];
+    size_t first = 0, second = 0;
+    bool last = false;
+    for(int candidate = 0; candidate < 100000; candidate++) {
+        map_key_t initial = (map_key_t) candidate;
+        unsigned x = rapidhash(&initial, sizeof(initial)) & 15;
+        unsigned y = XXH3_64bits(&initial, sizeof(initial)) & 15;
+        if(x == 0 && y == 1 && first < 32) keys[first++] = candidate;
+        if(x == 1 && y == 2 && second < 32) keys[32 + second++] = candidate;
+        if(x == 0 && y == 2 && !last) { keys[64] = candidate; last = true; }
+        if(first == 32 && second == 32 && last) break;
+    }
+    assert_int_equal(first, 32);
+    assert_int_equal(second, 32);
+    assert_true(last);
+    size_t baseline = map_test_live_allocations();
+    for(int strings = 0; strings <= 1; strings++) {
+        map_t map;
+        char key[32];
+        assert_int_equal(map_create(&map,
+            strings ? decimal_initial_hash : integer_initial_hash,
+            strings ? map_str_eq_fn : int_eq_fn,
+            strings ? sizeof(char *) : sizeof(int), sizeof(int),
+            1, strings), STATUS_OK);
+        /* First 31 A keys, then C, then 32 B keys, then the final A key. */
+        for(int step = 0; step < 65; step++) {
+            int index = step < 31 ? step : step == 31 ? 64 :
+                step < 64 ? step : 31;
+            snprintf(key, sizeof(key), "%d", keys[index]);
+            assert_int_equal(map_set(&map, strings ? (void *) key : &keys[index],
+                strings ? strlen(key) : sizeof(keys[index]), &index), STATUS_OK);
+        }
+        assert_int_equal(map.nbuckets, MAP_INIT_BUCKET_COUNT);
+        assert_int_equal(occupied_count(&map), 65);
+        map_t original = map;
+        size_t live = map_test_live_allocations();
+        for(size_t allocation = 5; allocation <= 8; allocation++) {
+            map_test_fail_allocation(allocation);
+            status_t result = rehash(&map);
+            map_test_allow_allocations();
+            assert_int_equal(result, STATUS_NOMEM);
+            assert_int_equal(map_test_allocation_attempts(), allocation);
+            assert_int_equal(map_test_live_allocations(), live);
+            assert_int_equal(map.nbuckets, original.nbuckets);
+            assert_ptr_equal(map.keys, original.keys);
+            assert_ptr_equal(map.values, original.values);
+            assert_ptr_equal(map.ctrl, original.ctrl);
+            assert_ptr_equal(map.hash, original.hash);
+            assert_int_equal(occupied_count(&map), 65);
+            for(int i = 0; i < 65; i++) {
+                snprintf(key, sizeof(key), "%d", keys[i]);
+                assert_int_value(map_get(&map, strings ? (void *) key : &keys[i],
+                    strings ? strlen(key) : sizeof(keys[i])), i);
+            }
+        }
+        assert_int_equal(rehash(&map), STATUS_OK);
+        assert_true(map.nbuckets > original.nbuckets * 2);
+        for(int i = 0; i < 65; i++) {
+            snprintf(key, sizeof(key), "%d", keys[i]);
+            assert_int_value(map_get(&map, strings ? (void *) key : &keys[i],
+                strings ? strlen(key) : sizeof(keys[i])), i);
+        }
+        map_release(&map);
+        assert_int_equal(map_test_live_allocations(), baseline);
+    }
+}
+
+/* All seven-bit windows are full. Adding the second-hash flag must
+   still produce an occupied control byte (upstream #69). */
+static void test_fingerprint_window_exhaustion(void **state) {
+    uint8_t fp = fingerprint(UINT64_MAX);
+    assert_true(fp <= 0x7F);
+    assert_int_not_equal(fp | 0x80U, TEST_EMPTY_CTRL);
+}
+
+/* Compare every possible search byte against an independent linear scan,
+   including repeated matches, the top bit, and the empty marker. */
+static void test_match_against_linear_scan(void **state) {
+    uint8_t controls[TEST_BUCKET_ELEMENTS + 1];
+    for(unsigned round = 0; round < 32; round++) {
+        for(unsigned i = 0; i < TEST_BUCKET_ELEMENTS; i++)
+            controls[i + 1] = (uint8_t) (round * 8 + i % 9);
+        for(unsigned byte = 0; byte <= UINT8_MAX; byte++) {
+            uint32_t expected = 0;
+            for(unsigned i = 0; i < TEST_BUCKET_ELEMENTS; i++)
+                if(controls[i + 1] == byte) expected |= UINT32_C(1) << i;
+            assert_int_equal(match(controls + 1, (uint8_t) byte), expected);
+        }
+    }
+}
+
+/* A direct-address reference table independent of hashing and placement.
+   Positive values identify the last write. Zero means absent. */
+enum { MODEL_KEYS = 1024 };
+
+static uint32_t next_sample(uint32_t *seed) {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+    return *seed;
+}
+
+static void check_model_entry(const map_t *map, int id, int expected, int step) {
+    char name[32];
+    snprintf(name, sizeof(name), "symbol_%d", id);
+    const int *actual = map->is_str_key ? MAP_GET(map, name) :
+        map_get(map, &id, sizeof(id));
+    if(expected ? (!actual || *actual != expected) : actual != NULL)
+        fail_msg("step %d, key %d, expected %d (0 = absent), got %s%d",
+            step, id, expected, actual ? "" : "absent ", actual ? *actual : 0);
+}
+
+static void check_model(const map_t *map, const int *model, int step) {
+    size_t count = 0;
+    for(int i = 0; i < MODEL_KEYS; i++) {
+        check_model_entry(map, i, model[i], step);
+        if(model[i]) count++;
+    }
+    assert_int_equal(occupied_count(map), count);
+}
+
+static void run_model(bool strings) {
+    size_t baseline = map_test_live_allocations();
+    map_t map;
+    assert_int_equal(map_create(&map, NULL, strings ? map_str_eq_fn : int_eq_fn,
+        strings ? sizeof(char *) : sizeof(int), sizeof(int), 8, strings), STATUS_OK);
+    int model[MODEL_KEYS] = { 0 };
+    uint32_t seed = UINT32_C(0xC0FFEE);
+    for(int step = 1; step <= 16384; step++) {
+        int id = next_sample(&seed) % MODEL_KEYS;
+        unsigned op = next_sample(&seed) % 4;
+        char name[32];
+        snprintf(name, sizeof(name), "symbol_%d", id);
+        const void *key = strings ? (const void *) name : (const void *) &id;
+        size_t size = strings ? strlen(name) : sizeof(id);
+        if(op < 2) {
+            assert_int_equal(map_set(&map, key, size, &step), STATUS_OK);
+            model[id] = step;
+        } else if(op == 2) {
+            bool deleted = map_fuckoff(&map, key, size);
+            if(deleted != (model[id] != 0))
+                fail_msg("unexpected deletion at step %d, key %d", step, id);
+            model[id] = 0;
+        }
+        check_model_entry(&map, id, model[id], step);
+        if(step % 256 == 0) check_model(&map, model, step);
+        if(step % 4096 == 0) {
+            assert_true(map.nbuckets > MAP_INIT_BUCKET_COUNT);
+            map_reset(&map);
+            memset(model, 0, sizeof(model));
+            check_model(&map, model, step);
+        }
+    }
+    map_release(&map);
+    assert_int_equal(map_test_live_allocations(), baseline);
+}
+
+static void test_fixed_randomized_operations(void **state) {
+    run_model(false);
+}
+
+static void test_string_randomized_operations(void **state) {
+    run_model(true);
+}
+
+/* Keep both candidate buckets in use while rotating holes among keys
+   with identical hashes. Check survivors before filling the holes. */
+static void test_collision_churn(void **state) {
+    size_t baseline = map_test_live_allocations();
+    map_t map;
+    assert_int_equal(map_create(&map, constant_hash, map_str_eq_fn,
+        sizeof(char *), sizeof(int), 0, true), STATUS_OK);
+    int model[48] = { 0 };
+    for(int round = 0; round < 64; round++) {
+        for(int i = 0; i < 48; i++) {
+            char key[16];
+            snprintf(key, sizeof(key), "id_%02d", i);
+            if(round && (i + round) % 3 == 0) {
+                assert_true(MAP_FUCKOFF(&map, key));
+                assert_null(MAP_GET(&map, key));
+                model[i] = 0;
+            } else if(round) {
+                assert_int_value(MAP_GET(&map, key), model[i]);
+            }
+        }
+        for(int i = 0; i < 48; i++) {
+            char key[16];
+            snprintf(key, sizeof(key), "id_%02d", i);
+            if(!model[i]) {
+                model[i] = 1 + round * 48 + i;
+                assert_int_equal(MAP_SET(&map, key, &model[i]), STATUS_OK);
+            }
+            assert_int_value(MAP_GET(&map, key), model[i]);
+        }
+        assert_int_equal(occupied_count(&map), 48);
+    }
+    map_release(&map);
+    assert_int_equal(map_test_live_allocations(), baseline);
+}
+
+/* Odd-sized values exercise every byte of the stride. Keep a second map
+   alive through bulk deletion, regrowth and release of the first. */
+static void test_large_values_across_regrowth(void **state) {
+    size_t baseline = map_test_live_allocations();
+    map_t map, other;
+    unsigned char bytes[513];
+    assert_int_equal(map_create(&map, NULL, int_eq_fn, sizeof(int),
+        sizeof(bytes), 0, false), STATUS_OK);
+    assert_int_equal(MAP_CREATE(&other, int), STATUS_OK);
+    int marker = 42;
+    assert_int_equal(MAP_SET(&other, "symbol", &marker), STATUS_OK);
+    size_t buckets_before_delete = 0;
+    for(int i = 0; i < 2048; i++) {
+        for(size_t j = 0; j < sizeof(bytes); j++)
+            bytes[j] = (unsigned char) ((j % 2 ? i : i >> 8) + j * 17);
+        assert_int_equal(map_set(&map, &i, sizeof(i), bytes), STATUS_OK);
+        if(i == 511) {
+            buckets_before_delete = map.nbuckets;
+            for(int k = 0; k < 480; k++)
+                assert_true(map_fuckoff(&map, &k, sizeof(k)));
+            assert_int_equal(occupied_count(&map), 32);
+            assert_int_value(MAP_GET(&other, "symbol"), marker);
+        }
+    }
+    assert_true(map.nbuckets > buckets_before_delete);
+    assert_int_equal(occupied_count(&map), 2048 - 480);
+    for(int i = 0; i < 2048; i++) {
+        const unsigned char *actual = map_get(&map, &i, sizeof(i));
+        if(i < 480) {
+            assert_null(actual);
+            continue;
+        }
+        assert_non_null(actual);
+        for(size_t j = 0; j < sizeof(bytes); j++)
+            bytes[j] = (unsigned char) ((j % 2 ? i : i >> 8) + j * 17);
+        assert_memory_equal(actual, bytes, sizeof(bytes));
+    }
+    map_release(&map);
+    assert_int_value(MAP_GET(&other, "symbol"), marker);
+    map_release(&other);
+    assert_int_equal(map_test_live_allocations(), baseline);
+}
+
 /******************************************************************************/
 /* Main */
 /******************************************************************************/
 
-int main(void) {
+int main(int argc, char **argv) {
     const struct CMUnitTest tests[] = {
+        cmocka_unit_test(test_fingerprint_window_exhaustion),
+        cmocka_unit_test(test_match_against_linear_scan),
+        cmocka_unit_test(test_fixed_randomized_operations),
+        cmocka_unit_test(test_string_randomized_operations),
+        cmocka_unit_test(test_collision_churn),
+        cmocka_unit_test(test_large_values_across_regrowth),
+        cmocka_unit_test(test_full_hash_collisions),
+        cmocka_unit_test_teardown(test_create_allocation_failures,
+            reset_fault_injection),
+        cmocka_unit_test_teardown(test_string_copy_allocation_failure,
+            reset_fault_injection),
+        cmocka_unit_test_teardown(test_rehash_allocation_failures,
+            reset_fault_injection),
+        cmocka_unit_test_teardown(test_set_growth_allocation_failures,
+            reset_fault_injection),
+        cmocka_unit_test_teardown(test_string_growth_failure_preserves_keys,
+            reset_fault_injection),
+        cmocka_unit_test_teardown(test_recursive_rehash_allocation_failures,
+            reset_fault_injection),
         /* map_create */
         cmocka_unit_test(test_create_fixed_map_sets_fields),
         cmocka_unit_test(test_create_string_map_forces_pointer_key_size),
-        cmocka_unit_test(test_create_string_map_keeps_larger_key_n),
-        cmocka_unit_test(test_create_stores_custom_initial_hasher),
         cmocka_unit_test(test_create_kicks_zero_uses_default),
         cmocka_unit_test(test_create_kicks_max_boundary),
         cmocka_unit_test(test_create_kicks_above_max_rejected),
@@ -1688,7 +2029,6 @@ int main(void) {
 
         /* Fixed keys: set/get */
         cmocka_unit_test(test_fixed_set_get_single),
-        cmocka_unit_test(test_fixed_set_get_many),
         cmocka_unit_test(test_fixed_update_existing),
         cmocka_unit_test(test_fixed_set_copies_key),
         cmocka_unit_test(test_fixed_set_copies_value),
@@ -1702,7 +2042,6 @@ int main(void) {
 
         /* String keys: set/get/macros */
         cmocka_unit_test(test_string_macro_set_get),
-        cmocka_unit_test(test_string_update_existing_keeps_one_entry),
         cmocka_unit_test(test_string_key_is_copied),
         cmocka_unit_test(test_string_get_missing),
         cmocka_unit_test(test_string_empty_key_rejected),
@@ -1710,8 +2049,6 @@ int main(void) {
         cmocka_unit_test(test_string_long_key),
         cmocka_unit_test(test_string_many_keys_rehash),
         cmocka_unit_test(test_string_case_sensitive),
-        cmocka_unit_test(test_string_set_null_arguments),
-        cmocka_unit_test(test_string_get_null_arguments),
         cmocka_unit_test(test_string_struct_value),
         cmocka_unit_test(test_string_duplicate_pointer_updates),
 
@@ -1731,23 +2068,18 @@ int main(void) {
         cmocka_unit_test(test_reset_clears_fixed_map),
         cmocka_unit_test(test_reset_clears_string_map),
         cmocka_unit_test(test_reset_then_set_works),
-        cmocka_unit_test(test_reset_twice_empty),
         cmocka_unit_test(test_reset_null_does_not_crash),
 
         /* map_release */
         cmocka_unit_test(test_release_empty_map),
-        cmocka_unit_test(test_release_populated_fixed_map),
-        cmocka_unit_test(test_release_populated_string_map),
         cmocka_unit_test(test_release_after_delete),
         cmocka_unit_test(test_release_null),
         cmocka_unit_test(test_release_zeroed_struct),
         cmocka_unit_test(test_release_twice),
         cmocka_unit_test(test_release_then_recreate),
-        cmocka_unit_test(test_release_after_many_rehashes),
 
         /* Growth and rehashing */
         cmocka_unit_test(test_growth_fixed_many_keys),
-        cmocka_unit_test(test_growth_string_many_keys),
         cmocka_unit_test(test_growth_small_kick_count),
         cmocka_unit_test(test_growth_preserves_updates),
         cmocka_unit_test(test_growth_after_delete),
@@ -1760,5 +2092,23 @@ int main(void) {
         cmocka_unit_test(test_match_absent_fingerprint),
     };
 
+    /* Use the registered tests as the single source of names for coverage. */
+    size_t count = sizeof(tests) / sizeof(tests[0]);
+    if(argc == 2 && strcmp(argv[1], "--list") == 0) {
+        for(size_t i = 0; i < count; i++) puts(tests[i].name);
+        return 0;
+    }
+    if(argc == 2) {
+        for(size_t i = 0; i < count; i++) {
+            if(strcmp(argv[1], tests[i].name) == 0) {
+                const struct CMUnitTest selected[] = { tests[i] };
+                return cmocka_run_group_tests(selected, NULL, NULL);
+            }
+        }
+    }
+    if(argc != 1) {
+        fprintf(stderr, "Usage: %s [--list | test_name]\n", argv[0]);
+        return 2;
+    }
     return cmocka_run_group_tests(tests, NULL, NULL);
 }
