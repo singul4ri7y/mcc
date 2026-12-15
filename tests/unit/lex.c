@@ -1,6 +1,5 @@
 #include <stdarg.h>
 #include <stddef.h>
-#include <setjmp.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
