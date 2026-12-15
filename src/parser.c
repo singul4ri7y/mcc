@@ -56,14 +56,14 @@ typedef struct parse_rule {
 } parse_rule_t;
 
 /* Attaches with typedef name mapping to store scope information. */
-typedef struct tdef_symbol {
+typedef struct tdef_sym {
     const char *name;
-    int scope_depth;
-    int prev_id;  /* Index of the previous symbol for this name. */
-} tdef_symbol_t;
+    uint32_t scope_depth;
+    mcc_id_t prev_id;  /* Index of the previous symbol for this name. */
+} tdef_sym_t;
 
 typedef struct scope {
-    int depth;
+    uint32_t depth;
     map_t tdefs;
     buffer_t tdef_symbols;  /* Stack the typedef symbols */
 } scope_t;
@@ -766,13 +766,13 @@ static bool scope_pop(parser_t *restrict p) {
 
     buffer_t *tdef_symbols = &scope->tdef_symbols;
     while(tdef_symbols->count > 0) {
-        tdef_symbol_t *last_sym = BUFFER_BACK(tdef_symbols, tdef_symbol_t);
+        tdef_sym_t *last_sym = BUFFER_BACK(tdef_symbols, tdef_sym_t);
         /* Leave symbols from outer scopes on the stack. */
         if(last_sym->scope_depth != scope->depth) break;
 
         map_t *tdefs = &scope->tdefs;
         /* Last removable symbol should to be f**ked off from map */
-        if(last_sym->prev_id == -1) goto remove_symbol;
+        if(last_sym->prev_id == noid) goto remove_symbol;
 
         /* Restore the symbol hidden by this scope. */
         status_t stat = MAP_SET(tdefs, last_sym->name, &last_sym->prev_id);
@@ -782,7 +782,7 @@ static bool scope_pop(parser_t *restrict p) {
 
 remove_symbol:
         /* No outer symbol left, so the name is no longer visible. */
-        if(!map_fuckoff(tdefs, last_sym->name, strlen(last_sym->name)))
+        if(!MAP_FUCKOFF(tdefs, last_sym->name))
             fatal_error("could not remove typedef symbol");
 
 release_symbol:
@@ -796,8 +796,8 @@ end:
 
 /* Add a name to scope (typedefs or a variable). Name should be arena
    allocated. */
-static int add_name(parser_t *restrict p, const char *name) {
-    int res = STATUS_OK;
+static status_t add_name(parser_t *restrict p, const char *name) {
+    status_t res = STATUS_OK;
     if(name == NULL) {
         res = STATUS_INVARG;
         goto end;
@@ -810,18 +810,18 @@ static int add_name(parser_t *restrict p, const char *name) {
     if(scope->depth == 0) { res = STATUS_NOSCOPE; goto end; }
     map_t *tdefs = &scope->tdefs;
     buffer_t *tdef_symbols = &scope->tdef_symbols;
-    int *latest_id = MAP_GET(tdefs, name);
+    if(tdef_symbols->count >= (size_t) noid) {
+        res = STATUS_NOMEM;
+        goto end;
+    }
+    const mcc_id_t *latest_id = MAP_GET(tdefs, name);
 
-    tdef_symbol_t new_symbol = { 0 };
+    tdef_sym_t new_symbol = { 0 };
     new_symbol.name = name;
     new_symbol.scope_depth = scope->depth;
-    new_symbol.prev_id = -1;
+    new_symbol.prev_id = (latest_id != NULL) ? *latest_id : noid;
 
-    /* If the name already exists in the map. */
-    if(latest_id != NULL)
-        new_symbol.prev_id = *latest_id;
-
-    int new_id = (int) tdef_symbols->count;
+    mcc_id_t new_id = (mcc_id_t) tdef_symbols->count;
 
     res = buffer_add(tdef_symbols, &new_symbol);
     if(!STATUS_ISOK(res)) goto end;
@@ -868,8 +868,9 @@ static bool is_typedef_name(parser_t *restrict p, int name) {
     if(TK(p, name) != TOKEN_IDENT) goto end;
 
     scope_t *scope = BUFFER_BACK(&p->scopes, scope_t);
+    if(scope == NULL) goto end;
     const token_rest_t *rest = REST(p, name);
-    int *latest_id = map_get(&scope->tdefs,
+    const mcc_id_t *latest_id = map_get(&scope->tdefs,
         rest->start, rest->loc.length);
     if(latest_id != NULL) /* the name exists in the map */
         res = true;
@@ -4871,11 +4872,11 @@ status_t parser_create(
     if(!STATUS_ISOK(res))
         fatal_error("could not allocate buffer to store scope");
 
-    res = BUFFER_CREATE(&init_scope.tdef_symbols, tdef_symbol_t);
+    res = BUFFER_CREATE(&init_scope.tdef_symbols, tdef_sym_t);
     if(!STATUS_ISOK(res))
         fatal_error("could not allocate buffer to store tdef symbols");
 
-    res = MAP_CREATE(&init_scope.tdefs, int);
+    res = MAP_CREATE(&init_scope.tdefs, mcc_id_t);
     if(!STATUS_ISOK(res)) {
         fatal_error("could not create map to store tdef indices");
     }
@@ -4959,12 +4960,12 @@ status_t parser_reload(
     scope_t *scope = BUFFER_BACK(&p->scopes, scope_t);
     buffer_release(&scope->tdef_symbols);
 
-    res = BUFFER_CREATE(&scope->tdef_symbols, tdef_symbol_t);
+    res = BUFFER_CREATE(&scope->tdef_symbols, tdef_sym_t);
     if(!STATUS_ISOK(res))
         fatal_error("could not recreate typedef symbol buffer");
 
     map_release(&scope->tdefs);
-    res = MAP_CREATE(&scope->tdefs, int);
+    res = MAP_CREATE(&scope->tdefs, mcc_id_t);
     if(!STATUS_ISOK(res))
         fatal_error("could not reset map to store typedef names");
 
