@@ -117,3 +117,61 @@ class CoverageTests(unittest.TestCase):
         api.return_value = {"artifacts": [{"id": 42, "size_in_bytes": len(download.return_value)}]}
         self.assertEqual(comment.read_metrics({"id": 13, "run_attempt": 2}), self.data)
         api.assert_called_once_with("actions/runs/13/artifacts?name=coverage-metrics-2")
+
+    def test_table_includes_risk_and_missed_counts(self):
+        current = dict(lines=[1, 4], functions=[1, 2], branches=[1, 4], regions=[2, 2])
+        base = dict(lines=[2, 4], functions=[1, 2], branches=[0, 4], regions=[2, 2])
+        rendered = report.table(current, base, [1, 4])
+        self.assertIn("🔴 -25.00 pp", rendered)
+        self.assertIn("🟢 +25.00 pp", rendered)
+        self.assertIn("⚪ +0.00 pp", rendered)
+        self.assertIn("3 / 4", rendered)
+        self.assertIn("🔴 **Patch coverage** 25.00% (1/4 executable lines — 3 missed)", rendered)
+
+    def test_file_report_sorts_by_risk_and_skips_empty(self):
+        files = [
+            {"filename": "/repo/include/empty.h", "summary": {
+                k: {"covered": 0, "count": 0} for k in report.METRICS}},
+            {"filename": "/repo/src/good.c", "summary": dict(
+                lines={"covered": 9, "count": 10}, functions={"covered": 1, "count": 1},
+                branches={"covered": 9, "count": 10}, regions={"covered": 9, "count": 10})},
+            {"filename": "/repo/src/untested.c", "summary": dict(
+                lines={"covered": 0, "count": 50}, functions={"covered": 0, "count": 5},
+                branches={"covered": 0, "count": 20}, regions={"covered": 0, "count": 40})},
+            {"filename": "/repo/src/risky.c", "summary": dict(
+                lines={"covered": 2, "count": 10}, functions={"covered": 1, "count": 2},
+                branches={"covered": 1, "count": 8}, regions={"covered": 2, "count": 10})},
+        ]
+        out = report.file_report(files, "/repo", {"src/untested.c": set()})
+        self.assertNotIn("empty.h", out)
+        rows = [line for line in out.splitlines() if line.startswith("| ⚪") or line.startswith("| 🔴") or line.startswith("| 🟢")]
+        self.assertIn("`src/untested.c` *(changed)*", rows[0])
+        self.assertIn("| 🔴 | `src/risky.c` |", rows[1])
+        self.assertIn("| 🟢 | `src/good.c` |", rows[2])
+
+    def test_function_report_from_lcov_handles_unsorted_fn_and_dash_branches(self):
+        lcov = [
+            "SF:/repo/src/active.c",
+            "FN:30,helper_called",
+            "FN:10,active.c:static_uncalled",
+            "FNDA:4,helper_called",
+            "FNDA:0,active.c:static_uncalled",
+            "BRDA:12,0,0,-",
+            "BRDA:12,0,1,-",
+            "BRDA:32,0,0,4",
+            "BRDA:32,0,1,0",
+            "end_of_record",
+            "SF:/repo/src/untouched.c",
+            "FN:5,never_run",
+            "FNDA:0,never_run",
+            "BRDA:6,0,0,-",
+            "BRDA:6,0,1,-",
+            "end_of_record",
+        ]
+        patch, missing, funcs = report.parse_lcov("/repo", lcov, {"src/active.c": {32}})
+        self.assertEqual(patch, [0, 0])
+        self.assertEqual(missing, {})
+        out = report.function_report(funcs, {})
+        self.assertIn("🔴 Untested | `static_uncalled` | `src/active.c:10` | 0 | 0/2 (0.00%) | 12", out)
+        self.assertIn("🟡 Partial | `helper_called` | `src/active.c:30` | 4 | 1/2 (50.00%) | 32", out)
+        self.assertNotIn("never_run", out)
