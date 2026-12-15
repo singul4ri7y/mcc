@@ -6,7 +6,6 @@
 #include "utils/buffer.h"
 #include "lex.h"
 
-
 typedef struct parser {
     arena_t *ast_arena;
     arena_t *misc_arena;      /* arena to store diags and misc stuff */
@@ -16,7 +15,7 @@ typedef struct parser {
     int pos;                  /* current token position. */
     buffer_t *report;
     buffer_t *spans;          /* buffer to hold spans */
-    buffer_t scopes;
+    buffer_t scopes;          /* holds the parser's scope state */
     unsigned int panic_mode : 1;
     unsigned int had_error : 1;
     unsigned int std : 4;
