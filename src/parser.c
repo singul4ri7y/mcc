@@ -4958,17 +4958,11 @@ status_t parser_reload(
     p->had_error = p->panic_mode = false;
     /* Reset scopes. */
     scope_t *scope = BUFFER_BACK(&p->scopes, scope_t);
-    buffer_release(&scope->tdef_symbols);
+    if(scope == NULL)
+        fatal_error("could not reset scope: scope storage is missing");
 
-    res = BUFFER_CREATE(&scope->tdef_symbols, tdef_sym_t);
-    if(!STATUS_ISOK(res))
-        fatal_error("could not recreate typedef symbol buffer");
-
-    map_release(&scope->tdefs);
-    res = MAP_CREATE(&scope->tdefs, mcc_id_t);
-    if(!STATUS_ISOK(res))
-        fatal_error("could not reset map to store typedef names");
-
+    buffer_reset(&scope->tdef_symbols);
+    map_reset(&scope->tdefs);
     scope->depth = 0;
 
 end:
