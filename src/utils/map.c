@@ -504,13 +504,14 @@ static map_hash_t second_hasher(const void *restrict key, size_t size) {
 }
 
 /* Perform both hashes on a key. */
+#define GOLDEN_RATIO_U64    0x3FF9E3779B97F4A8ULL
 static void hashout(
     const map_t *restrict map,
     const void *restrict key, size_t size,
     cuckoo_hash_t *restrict hash
 ) {
-    hash->x = 0;
-    hash->y = 0;
+    hash->x = 0ULL;
+    hash->y = 0ULL;
 
     /* Perform initial hash. */
     if(map->hasher != NULL) {
@@ -521,6 +522,12 @@ static void hashout(
         hash->x = first_hasher(key, size);
         hash->y = second_hasher(key, size);
     }
+
+    /* Even though we are using two different hasing algorithm, there might be
+       one in a quadrillion chance (or maybe less) that two hashes are the
+       same. Account for that. */
+    if(hash->x == hash->y)
+        hash->y = hash->x ^ GOLDEN_RATIO_U64;
 }
 
 
@@ -552,7 +559,7 @@ status_t map_create(
     map->hasher = initial_hasher;
     map->eq = eq;
     /* Key-value sizes. */
-    map->key_n = (is_str_key && key_n < sizeof(void *)) ? sizeof(void *) :
+    map->key_n = (is_str_key && key_n != sizeof(void *)) ? sizeof(void *) :
         key_n;
     map->value_n = value_n;
     map->kicks = (kicks != 0) ? kicks : MAP_DEFAULT_CUCKOO_KICK_COUNT;
@@ -669,7 +676,7 @@ end:
     return res;
 }
 
-/* Delete a value from the map. */
+/* Delete a value from the map. Returns true on successful removal. */
 bool map_fuckoff(map_t *restrict map, const void *key, size_t size) {
     bool res = false;
     if(map == NULL || key == NULL || size == 0)

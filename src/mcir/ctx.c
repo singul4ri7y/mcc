@@ -4,6 +4,7 @@
 #include "internal.h"
 #include "mcc.h"
 #include "mcir.h"
+#include "ast.h"
 #include "utils/buffer.h"
 #include "utils/map.h"
 
@@ -33,7 +34,7 @@ static map_key_t type_init_hash_fn(const void *restrict data, size_t size) {
     (void) size;
     const mcir_type_t *const type = (const mcir_type_t *const) data;
 
-    /* Did you know? The constant 0x811C9DC5u is derived from hashing the ASCII
+    /* Fun fact: The constant 0x811C9DC5u is derived from hashing the ASCII
        string "chongo <Landon Curt Noll> /\../\" using the 32-bit FNV-0
        algorithm (hash starting at 0) with the 32-bit FNV prime (0x01000193).
        Landon Curt Noll was (not sure whether he still actively maintains) the
@@ -54,7 +55,12 @@ static bool type_eq_fn(
     return !memcmp(key, matched_key, size * sizeof(char));
 }
 
-/* Type interner */
+/* For creating basic types. */
+static mcir_type_id_t basic_type(mcir_ctx_t *restrict ctx, types_t datatype) {
+    mcir_type_t type = { 0 };
+    type.type = datatype;
+    return mcir_ctx_intern_type(ctx, &type);
+}
 
 
 /* MCIR INTERNAL FUNCTIONS. */
@@ -80,6 +86,7 @@ void mcir_ctx_reset(mcir_ctx_t *restrict ctx) {
 
     /* Reset maps. */
     map_reset(&ctx->string_intern);
+    map_reset(&ctx->type_intern);
 
     /* Reset symbol table. */
     for(uint32_t i = 0; i < NAMESPACE_COUNT_; i++) {
@@ -92,6 +99,9 @@ void mcir_ctx_reset(mcir_ctx_t *restrict ctx) {
     status_t stat = BUFFER_CREATE(&ctx->types, mcir_type_t);
     if(!STATUS_ISOK(stat))
         fatal_error("failed to create buffer to store MCIR types");
+
+    /* Basic types. */
+    ctx->t.int_ = basic_type(ctx, TYPE_INT);
 
 end:
     return;
@@ -127,18 +137,16 @@ void mcir_ctx_scope_pop(mcir_ctx_t *restrict ctx) {
                BUFFER_POP() just updates the buffer count. */
             (void) BUFFER_POP(&ctx->symtab.symbols[ns], void);
 
-            status_t stat = STATUS_OK;
             /* No previous symbol. Remove from map. */
-            if(info->prev != noid) {
-                stat = MAP_FUCKOFF(&ctx->symtab.lookup[ns], info->name);
-                if(!STATUS_ISOK(stat))
+            if(info->prev == noid) {
+                if(!MAP_FUCKOFF(&ctx->symtab.lookup[ns], info->name))
                     fatal_error("failed to scope pop: could not remove symbol");
 
                 continue;
             }
 
             /* Update symbol to it's shadow. */
-            stat = MAP_SET(&ctx->symtab.lookup[ns], info->name,
+            status_t stat = MAP_SET(&ctx->symtab.lookup[ns], info->name,
                 &info->prev);
             if(!STATUS_ISOK(stat)) {
                 fatal_error("failed to scope pop: could not flush out symbol");

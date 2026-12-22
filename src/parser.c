@@ -3255,7 +3255,7 @@ spec_loop:  /* while(!is_at_end(p)) { <body> } */
         if(!(spec->storage & bit)) {
             spec->storage |= bit;
             spec->span = span_to(p, spec->span, tok);
-            goto spec_loop;  /* continue */
+            goto got_any;  /* continue */
         }
 
         parser_diag_tk(p, DIAG_ERR, tok,
@@ -3271,7 +3271,7 @@ spec_loop:  /* while(!is_at_end(p)) { <body> } */
         if(!(spec->func_spec & bit)) {
             spec->func_spec |= bit;
             spec->span = span_to(p, spec->span, tok);
-            goto spec_loop;  /* continue */
+            goto got_any;  /* continue */
         }
 
         parser_diag_tk(p, DIAG_ERR, tok,
@@ -3287,7 +3287,7 @@ spec_loop:  /* while(!is_at_end(p)) { <body> } */
         if(!(spec->type_quals & bit)) {
             spec->type_quals |= bit;
             spec->span = span_to(p, spec->span, tok);
-            goto spec_loop;  /* continue */
+            goto got_any;  /* continue */
         }
 
         parser_diag_tk(p, DIAG_ERR, tok,
@@ -3376,6 +3376,7 @@ spec_loop:  /* while(!is_at_end(p)) { <body> } */
         spec->span = span_to(p, spec->span, tok);
     } else goto end;
 
+got_any:
     any = true;
     goto spec_loop;
 
@@ -3989,7 +3990,7 @@ type_decl_candidacy:
 
     /* Register typedef declarations. Typedefs can't have any other storage
        classes. */
-    bool is_valid_typedef = (spec.storage & (spec.storage - 1)) &&
+    bool is_valid_typedef = !(spec.storage & (spec.storage - 1)) &&
         spec.storage == STORAGE_CLASS_TYPEDEF;
     if(d->kind != DECL_KIND_FUNC && is_valid_typedef)
         register_typedef_names(p, &init_decls);

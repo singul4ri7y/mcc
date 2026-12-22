@@ -45,7 +45,7 @@ typedef struct compile_ctx {
     uint16_t nsrcs;  /* no of sources, 65535 max */
 
     struct {
-        uint32_t std : 8;
+        uint32_t std : 24;
         uint32_t stage: 8;
     } flags;
 } compile_ctx_t;

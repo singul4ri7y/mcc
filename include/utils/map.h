@@ -114,7 +114,7 @@ status_t map_set(
 /* Get a value from the map. If the key does not exists, returns NULL. */
 void *map_get(const map_t *restrict map, const void *key, size_t size);
 
-/* Delete a value from the map. */
+/* Delete a value from the map. Returns true on successful removal. */
 bool map_fuckoff(map_t *restrict map, const void *key, size_t size);
 
 /* Resets the entire hash map. */

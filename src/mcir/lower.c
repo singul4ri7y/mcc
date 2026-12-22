@@ -85,6 +85,8 @@ static mcir_type_id_t lower_decl_spec(
                 "type defaults to 'int'",
                 "if this is unwanted behavior, add a type");
         }
+
+        res = ctx->t.int_;
     }
 
 end:

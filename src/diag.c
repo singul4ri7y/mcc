@@ -14,7 +14,7 @@
 #define UTF8_LL         "\xE2\x94\x94"
 #define UTF8_LR         "\xE2\x94\x98"
 #define UTF8_UR         "\xE2\x94\x90"
-#define UTF8_LARROW     "\xE2\x9F\xB8"
+#define UTF8_DCOLON     "\xE2\x88\xB7"
 #define UTF8_EMDASH     "\xE2\x80\x94"
 #define UTF8_UPARROW    "\xE2\x86\x91"
 
@@ -116,6 +116,17 @@ static inline int num_digits(uint32_t n){
     return res;
 }
 
+/* Renders spaces for diagnostics. */
+static inline void diag_render_space(
+    bool followup, bool span, bool explanation
+) {
+    static const char *space = "  ";
+    fprintf(stderr, "%s", span ? "    " : space);
+    if(followup) fprintf(stderr, "%s", space);
+    /* Extra space for explanation. */
+    if(explanation) fprintf(stderr, "%s", space);
+}
+
 /* Renders a single line (1 based). Returns the length of the line. */
 static int line_render(
     const char *line,
@@ -161,7 +172,8 @@ static inline bool span_single_tok(span_t *restrict span) {
 static void span_render(
     span_t *restrict span,
     src_t *restrict src,
-    const char *color
+    const char *color,
+    bool followup
 ) {
     /* If there is no span. */
     if(span == NULL) goto end;
@@ -176,7 +188,8 @@ static void span_render(
 
     /* Rendering. */
     /* First line. */
-    fprintf(stderr, "    %*u | ", gutter, (uint32_t) span->start.row);
+    diag_render_space(followup, true, false);
+    fprintf(stderr, "%*u | ", gutter, (uint32_t) span->start.row);
     int len = multiline ? -1 :
         different ? (span->end.col + span->end.length - span->start.col) :
             span->start.length;  /* single */
@@ -185,10 +198,11 @@ static void span_render(
         color, span->start.col - 1, len);
 
     /* First span hightlight, space until start of the span column. */
-    fprintf(stderr, "    %*s   %*s", gutter, "", span->start.col - 1, "");
+    diag_render_space(followup, true, false);
+    fprintf(stderr, "%*s   %*s", gutter, "", span->start.col - 1, "");
     /* Single character spans. */
     if(single && span->start.length == 1) {
-        fprintf(stderr, "%s%s%s", color, UTF8_UPARROW, COLOR_RESET);
+        fprintf(stderr, "%s%s%s\n", color, UTF8_UPARROW, COLOR_RESET);
         /* We are done rendering the span. */
         goto end;
     }
@@ -220,23 +234,26 @@ static void span_render(
         uint32_t middle_line_no = (lines_in_between / 2) + span->start.row;
         const char *plural = lines_in_between > 1 ? "s" : "";
 
-        fprintf(stderr, "    %*u |         <%d line%s skipped in betweeen>\n",
+        diag_render_space(followup, true, false);
+        fprintf(stderr, "%*u |         <%d line%s skipped in betweeen>\n",
             gutter, middle_line_no, lines_in_between, plural);
     }
 
     /* Final line. */
     len = span->end.col + span->end.length - 1;  /* column is 1 char ahead */
     upto = len - 1;
-    fprintf(stderr, "    %*u | ", gutter, (uint32_t) span->end.row);
+    diag_render_space(followup, true, false);
+    fprintf(stderr, "%*u | ", gutter, (uint32_t) span->end.row);
     (void) line_render(
         src->content + src->line_offsets[span->end.row - 1],
         color, 0, len);
-    fprintf(stderr, "    %*s   ", gutter, "");  /* span offset with space */
+    diag_render_space(followup, true, false);
+    fprintf(stderr, "%*s   ", gutter, "");  /* span offset with space */
 
 hline_render:
     fprintf(stderr, "%s", color);
     while(upto--) fprintf(stderr, "%s", UTF8_HLINE);
-    fprintf(stderr, "%s%s", UTF8_LR, COLOR_RESET);
+    fprintf(stderr, "%s%s\n", UTF8_LR, COLOR_RESET);
 
 end:
     return;
@@ -259,14 +276,12 @@ static const char *kind_msgs[] = {
 static void diag_render(
     diag_kind_t kind, diag_code_t code,
     span_t *restrict span,
-    const char *summary, const char *label,
+    const char *summary, const char *expl,
     src_t *restrict src,
     bool followup
 ) {
     const char *color = colors[(int) kind];
-    /* Use two more spaces for followup diagnostics. */
-    if(followup) fprintf(stderr, "  ");
-    fprintf(stderr, "  ");
+    diag_render_space(followup, false, false);
     /* Use color. */
     fprintf(stderr, "%s", color);
 
@@ -288,12 +303,14 @@ static void diag_render(
             (int) span->start.col, summary);
 
         /* Render source lines dictated by span. */
-        span_render(span, src, color);
+        span_render(span, src, color, followup);
 
-        /* span_render() should not drop us to newline. Print the label and go
-        to new line. */
-        if(*label) fprintf(stderr, "  %s  %s\n", UTF8_LARROW, label);
-        else putc('\n', stderr);
+        /* span_render() should drop us to newline. Print the label/expl. */
+        if(*expl) {
+            diag_render_space(followup, false, true);
+            fprintf(stderr, COLOR_BOLD "%s%s" COLOR_RESET " %s\n", color,
+                UTF8_DCOLON, expl);
+        } else putc('\n', stderr);
     }
     else fprintf(stderr, ": %s\n", summary);
     fprintf(stderr, "\n");
@@ -309,15 +326,15 @@ static status_t diag_create(
     status_t res = STATUS_OK;
     memset(diag, 0, sizeof(*diag));
 
-    char summary[DIAG_SUMMARY_MAX_LENGTH], label[DIAG_LABEL_MAX_LENGTH];
+    char summary[DIAG_SUMMARY_MAX_LENGTH], expl[DIAG_LABEL_MAX_LENGTH];
     vsnprintf(summary, DIAG_SUMMARY_MAX_LENGTH, s_fmt, va);
     if(l_fmt != NULL)
-        vsnprintf(label, DIAG_LABEL_MAX_LENGTH, l_fmt, va);
-    else label[0] = '\0';
+        vsnprintf(expl, DIAG_LABEL_MAX_LENGTH, l_fmt, va);
+    else expl[0] = '\0';
 
     size_t summary_length = strlen(summary);
     size_t total_length = 1 + summary_length + 2;
-    if(l_fmt != NULL) total_length += strlen(label);
+    if(l_fmt != NULL) total_length += strlen(expl);
 
     char *data = arena_malloc(arena, total_length, 8);
     if(data == NULL) { res = STATUS_NOMEM; goto end; }
@@ -325,7 +342,7 @@ static status_t diag_create(
     ((unsigned char *) data)[0] = (unsigned char) kind;
 
     strcpy(data + 1, summary);
-    strcpy(data + summary_length + 2, label);
+    strcpy(data + summary_length + 2, expl);
 
     diag->data = (void *) data;
     diag->span = span;
@@ -347,7 +364,7 @@ status_t diag_add(
     status_t res = STATUS_OK;
     if(s_fmt == NULL) { res = STATUS_INVARG; goto end; }
 
-    diag_t diag;
+    diag_t diag = { 0 };
     res = diag_create(&diag, arena, kind, span, code, s_fmt, l_fmt, va);
     if(!STATUS_ISOK(res)) goto end;
 
@@ -401,18 +418,15 @@ bool diag_dump(
 
     /* Prepare indicies. */
     int *indicies = malloc(count * sizeof(int));
-    if(indicies == NULL) {
-        death_completes_life("failed to allocate memory for merge sort "
-                             "indicies during diag_dump(), abort.");
-    }
+    if(indicies == NULL)
+        fatal_error("failed to allocate memory for merge sort");
+
     for(int i = 0; i < (int) count; i++) indicies[i] = i;
 
     /* Temporary buffer used for merge sort. */
     int *buff = malloc(count * sizeof(int));  /* should suffice */
-    if(buff == NULL) {
-        death_completes_life("failed to allocate memory for merge sort "
-                             "temporary buffer during diag_dump(), abort.");
-    }
+    if(buff == NULL)
+        fatal_error("failed to allocate memory for merge sort");
 
     /* Now sort. */
     msort(raw_report, raw_spans, indicies, buff, 0, (int) count - 1);

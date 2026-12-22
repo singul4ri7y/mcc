@@ -10,7 +10,7 @@
 
 /* Max length allowed for diagnostic summary and label. */
 #define DIAG_SUMMARY_MAX_LENGTH    128
-#define DIAG_LABEL_MAX_LENGTH      64
+#define DIAG_LABEL_MAX_LENGTH      128
 
 /* Indicates no span. */
 #define nospan    noid
@@ -67,7 +67,7 @@ typedef struct span { src_loc_t start, end; } span_t;
    close together is cache-friendly and elements will be flushed out on
    buffer_reset() anyway. */
 typedef struct diag {
-    /* Single byte diag_kind_t + summary + '\0' + label + '\0'. */
+    /* Single byte diag_kind_t + summary + '\0' + label/explanation + '\0'. */
     void *data;
     struct diag *next;  /* followup diagnostics */
     span_id_t span;     /* index in the span table/buffer */

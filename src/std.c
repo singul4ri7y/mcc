@@ -36,10 +36,9 @@ status_t std_parse(std_t *restrict std, const char *const name) {
         { "c99",  STD_C99 },
         { "mc27", STD_MC27 }
     };
+    static size_t length = sizeof(tab) / sizeof(tab[0]);
 
     status_t res = STATUS_OK;
-
-    size_t length = sizeof(tab) / sizeof(tab[0]);
     for(size_t i = 0; i < length; i++) {
         if(strcmp(name, tab[i].name) == 0) {
             *std = tab[i].std;
