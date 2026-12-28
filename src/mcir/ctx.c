@@ -4,7 +4,6 @@
 #include "internal.h"
 #include "mcc.h"
 #include "mcir.h"
-#include "ast.h"
 #include "utils/buffer.h"
 #include "utils/map.h"
 
@@ -26,7 +25,7 @@ end:
 
 /* Inspired by boost::hash_combine(). */
 static inline map_hash_t mix(map_hash_t h, map_hash_t v) {
-    return h ^ (v + 0x9E3779B9u + (h << 6) + (h >> 2));
+    return h ^ (v + 0x3FF9E3779B97F4A8ULL + (h << 6) + (h >> 2));
 }
 
 /* Initial hasher for type interning hashmap. */
@@ -34,14 +33,15 @@ static map_key_t type_init_hash_fn(const void *restrict data, size_t size) {
     (void) size;
     const mcir_type_t *const type = (const mcir_type_t *const) data;
 
-    /* Fun fact: The constant 0x811C9DC5u is derived from hashing the ASCII
-       string "chongo <Landon Curt Noll> /\../\" using the 32-bit FNV-0
+    /* Fun fact: The constant 0xCBF29CE484222325 is derived from hashing the
+       ASCII string "chongo <Landon Curt Noll> /\../\" using the 64-bit FNV-0
        algorithm (hash starting at 0) with the 32-bit FNV prime (0x01000193).
        Landon Curt Noll was (not sure whether he still actively maintains) the
        maintainer and co-creator of Fowler–Noll–Vo hashing algorithm. */
-    map_hash_t h = 0x811C9DC5u;
-    h = mix(h, (map_hash_t) type->type);
+    map_hash_t h = 0xCBF29CE484222325ULL;
+    h = mix(h, (map_hash_t) type->kind);
     h = mix(h, (map_hash_t) type->quals);
+    h = mix(h, (map_hash_t) type->base);
     // TODO: complete this function, account for function types and other stuff.
     return (map_key_t) h;
 }
@@ -53,13 +53,6 @@ static bool type_eq_fn(
 ) {
     // TODO: make it sophisticated, when we involve fn parameters.
     return !memcmp(key, matched_key, size * sizeof(char));
-}
-
-/* For creating basic types. */
-static mcir_type_id_t basic_type(mcir_ctx_t *restrict ctx, types_t datatype) {
-    mcir_type_t type = { 0 };
-    type.type = datatype;
-    return mcir_ctx_intern_type(ctx, &type);
 }
 
 
@@ -100,8 +93,13 @@ void mcir_ctx_reset(mcir_ctx_t *restrict ctx) {
     if(!STATUS_ISOK(stat))
         fatal_error("failed to create buffer to store MCIR types");
 
+    stat = BUFFER_CREATE(&ctx->decls, mcir_decl_t);
+    if(!STATUS_ISOK(stat))
+        fatal_error("failed to create buffer to store MCIR declarations");
+
     /* Basic types. */
-    ctx->t.int_ = basic_type(ctx, TYPE_INT);
+    ctx->bt.int_ = mcir_ctx_basic_type(ctx, MCIR_TYPE_INT);
+    ctx->bt.err = mcir_ctx_basic_type(ctx, MCIR_TYPE_ERR);
 
 end:
     return;
@@ -117,6 +115,11 @@ void mcir_ctx_migrate(mcir_ctx_t *restrict ctx, mcir_t *restrict mcir) {
     if(!STATUS_ISOK(stat))
         fatal_error("failed to migrate MCIR type buffer to arena");
     mcir->types = buffer_retrieve(&ctx->types, NULL);
+
+    stat = buffer_arena_migrate(&ctx->decls, ctx->arena);
+    if(!STATUS_ISOK(stat))
+        fatal_error("failed to migrate MCIR declaration buffer to arena");
+    mcir->decls = buffer_retrieve(&ctx->decls, NULL);
 
     // TODO: add more buffers.
 
@@ -164,7 +167,7 @@ mcir_sym_id_t mcir_ctx_lookup_symbol(
     const char *name
 ) {
     mcir_sym_id_t id = noid;
-    const mcir_sym_id_t *grep = MAP_GET(&ctx->symtab.lookup[namespace], name);
+    const mcir_sym_id_t *grep = MCIR_SYMGET(ctx, namespace, name);
     if(grep == NULL) goto end;
 
     id = *grep;
@@ -178,7 +181,7 @@ void mcir_ctx_register_symbol(
     mcir_ctx_t *restrict ctx,
     mcir_symbol_ns_t namespace,
     const char *name,
-    mcir_id_t id
+    mcir_decl_id_t id
 ) {
     mcir_syminfo_t info = { 0 };
     info.depth = ctx->depth;
@@ -219,6 +222,19 @@ mcir_type_id_t mcir_ctx_intern_type(
 
 end:
     return res;
+}
+
+/* Create unqualified basic types. */
+mcir_type_id_t mcir_ctx_basic_type(
+    mcir_ctx_t *restrict ctx,
+    mcir_type_kind_t kind
+) {
+    mcir_type_t type = { 0 };
+    type.kind = kind;
+    type.quals = MCIR_QUAL_NONE;
+    type.base = noid;
+
+    return mcir_ctx_intern_type(ctx, &type);
 }
 
 

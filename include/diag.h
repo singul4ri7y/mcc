@@ -31,7 +31,8 @@
     Z(STD_FEATURE,    0003U, "std-feature")       \
 \
     /* Static analysis. */                        \
-    Z(BAD_SPECIFIERS, 1000U, "bad-specifiers")
+    Z(BAD_SPECIFIERS, 1000U, "bad-specifiers")    \
+    Z(UNKNOWN_TYPE,   1001U, "unknown-type")
 
 
 /* Diagnostic codes. */

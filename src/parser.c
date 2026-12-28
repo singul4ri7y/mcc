@@ -886,8 +886,8 @@ out:
 }
 
 /* Returns appropriate type qual bit. */
-static type_quals_t type_qual_bit(tk_t kind) {
-    type_quals_t res;
+static qual_t type_qual_bit(tk_t kind) {
+    qual_t res;
     switch(kind) {
     case TOKEN_CONST: res = TYPE_QUAL_CONST; goto end;
     case TOKEN_VOLATILE: res = TYPE_QUAL_VOLATILE; goto end;
@@ -901,10 +901,10 @@ end:
 
 /* Only parses type quals. */
 static unsigned parse_type_quals(parser_t *restrict p) {
-    type_quals_t res = TYPE_QUAL_NONE;
+    qual_t res = TYPE_QUAL_NONE;
     while(is_type_qual(TK(p, peek(p)))) {
         int qual = advance(p);
-        type_quals_t bit = type_qual_bit(TK(p, qual));
+        qual_t bit = type_qual_bit(TK(p, qual));
         if(res & bit) {
             const token_rest_t *rest = REST(p, qual);
             parser_diag_tk(p, DIAG_ERR, qual,
@@ -955,8 +955,8 @@ out:
 }
 
 /* Returns the builtin type flag bit (for builtin types). */
-static types_t types_bit(tk_t kind) {
-    types_t res;
+static type_t types_bit(tk_t kind) {
+    type_t res = TYPE_NONE;
     switch(kind) {
     case TOKEN_VOID: res = TYPE_VOID; goto end;
     case TOKEN_CHARKW: res = TYPE_CHAR; goto end;
@@ -970,7 +970,7 @@ static types_t types_bit(tk_t kind) {
     case TOKEN__BOOL: res = TYPE_BOOL; goto end;
     case TOKEN__COMPLEX: res = TYPE_COMPLEX; goto end;
     case TOKEN__IMAGINARY: res = TYPE_IMAGINARY; goto end;
-    default: res = TYPE_NONE; goto end;
+    default: goto end;
     }
 
 end:
@@ -3283,7 +3283,7 @@ spec_loop:  /* while(!is_at_end(p)) { <body> } */
     /* Type qualifers such as const, volatile etc. */
     else if(is_type_qual(kind)) {
         tok = advance(p);
-        type_quals_t bit = type_qual_bit(kind);
+        qual_t bit = type_qual_bit(kind);
         if(!(spec->type_quals & bit)) {
             spec->type_quals |= bit;
             spec->span = span_to(p, spec->span, tok);
@@ -3299,7 +3299,7 @@ spec_loop:  /* while(!is_at_end(p)) { <body> } */
     /* Builtin types: int, char, short etc. */
     else if(is_builtin_type(kind)) {
         tok = advance(p);
-        types_t bit = types_bit(kind);
+        type_t bit = types_bit(kind);
         if(kind == TOKEN_LONG && spec->types & TYPE_LONGLONG) {
             parser_diag_tk(p, DIAG_ERR, tok,
                 "'long long long' is too long for Material C",
@@ -3399,7 +3399,7 @@ static pointer_t *parse_pointer(parser_t *restrict p) {
         int tk = peek(p);
         tk_t kind = TK(p, tk);
         while(is_type_qual(kind)) {
-            type_quals_t bit = type_qual_bit(kind);
+            qual_t bit = type_qual_bit(kind);
             if(ptr->quals & bit) {
                 const token_rest_t *rest = REST(p, tk);
                 parser_diag_tk(p, DIAG_ERR, tk,

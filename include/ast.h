@@ -86,7 +86,7 @@ typedef enum type_quals {
     TYPE_QUAL_CONST    = 1 << 0,
     TYPE_QUAL_RESTRICT = 1 << 1,
     TYPE_QUAL_VOLATILE = 1 << 2
-} type_quals_t;
+} qual_t;
 
 /* Function specifier. */
 typedef enum func_spec {
@@ -110,7 +110,7 @@ typedef enum types {
     TYPE_BOOL      = 1 << 10,
     TYPE_COMPLEX   = 1 << 11,
     TYPE_IMAGINARY = 1 << 12
-} types_t;
+} type_t;
 
 enum tag_kind {
     TAG_KIND_NONE = 0,
@@ -144,7 +144,7 @@ typedef struct decl_spec {
 typedef struct pointer {
     struct pointer *next;
     span_id_t span;
-    type_quals_t quals;
+    qual_t quals;
 } pointer_t;
 
 /* Direct declarator types, including types that might be used in parameters. */
@@ -175,7 +175,7 @@ struct direct_declarator {
         declarator_t *paren;
 
         struct {
-            type_quals_t quals;
+            qual_t quals;
             uint32_t has_static : 1;
             uint32_t has_vla : 1;  /* denoted using an asterisk '*' */
             expr_t *size;

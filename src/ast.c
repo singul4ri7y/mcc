@@ -35,7 +35,7 @@ static void render_decl(
 
 static void render_indent(int depth) {
     while(depth--)
-        fputs("  ", stdout);
+        fputs(" ", stdout);
 }
 
 /* Renders one AST property without a trailing newline. */
@@ -919,16 +919,16 @@ static void render_decl_spec(
 
         render_property(depth + 1, "type specifier: ");
         RENDER_FLAG(spec->types, TYPE_VOID,      "void");
-        RENDER_FLAG(spec->types, TYPE_CHAR,      "char");
-        RENDER_FLAG(spec->types, TYPE_SHORT,     "short");
-        RENDER_FLAG(spec->types, TYPE_INT,       "int");
-        RENDER_FLAG(spec->types, TYPE_LONG,      "long");
-        RENDER_FLAG(spec->types, TYPE_LONGLONG,  "long long");
-        RENDER_FLAG(spec->types, TYPE_FLOAT,     "float");
-        RENDER_FLAG(spec->types, TYPE_DOUBLE,    "double");
+        RENDER_FLAG(spec->types, TYPE_BOOL,      "_Bool");
         RENDER_FLAG(spec->types, TYPE_SIGNED,    "signed");
         RENDER_FLAG(spec->types, TYPE_UNSIGNED,  "unsigned");
-        RENDER_FLAG(spec->types, TYPE_BOOL,      "_Bool");
+        RENDER_FLAG(spec->types, TYPE_SHORT,     "short");
+        RENDER_FLAG(spec->types, TYPE_LONG,      "long");
+        RENDER_FLAG(spec->types, TYPE_LONGLONG,  "long long");
+        RENDER_FLAG(spec->types, TYPE_CHAR,      "char");
+        RENDER_FLAG(spec->types, TYPE_INT,       "int");
+        RENDER_FLAG(spec->types, TYPE_FLOAT,     "float");
+        RENDER_FLAG(spec->types, TYPE_DOUBLE,    "double");
         RENDER_FLAG(spec->types, TYPE_COMPLEX,   "_Complex");
         RENDER_FLAG(spec->types, TYPE_IMAGINARY, "_Imaginary");
     }
@@ -1205,7 +1205,7 @@ static void render_init_decls_list(
     if(n == 0 || decls == NULL) return;
 
     putc('\n', stdout);
-    render_property(depth, "init_decls: ");
+    render_property(depth, "init decls: ");
     putc('\n', stdout);
 
     for(uint64_t i = 0; i < n; i++) {

@@ -1,4 +1,5 @@
-/* MCIR internal header file to share context specific internal functions. */
+/* MCIR internal header file to share context specific internal functions. These
+   function mutates the context. */
 
 #ifndef MCC_MCIR_INTERNAL_H
 #define MCC_MCIR_INTERNAL_H
@@ -35,7 +36,7 @@ void mcir_ctx_register_symbol(
     mcir_ctx_t *restrict ctx,
     mcir_symbol_ns_t namespace,
     const char *name,
-    mcir_id_t id
+    mcir_decl_id_t id
 );
 
 /* Get the interned type id of the given type. Also pushes the type to the
@@ -43,6 +44,12 @@ void mcir_ctx_register_symbol(
 mcir_type_id_t mcir_ctx_intern_type(
     mcir_ctx_t *restrict ctx,
     const mcir_type_t *restrict type
+);
+
+/* Create unqualified basic types. */
+mcir_type_id_t mcir_ctx_basic_type(
+    mcir_ctx_t *restrict ctx,
+    mcir_type_kind_t kind
 );
 
 #endif  /* MCC_MCIR_INTERNAL_H */
