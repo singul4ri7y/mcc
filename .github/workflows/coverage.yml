@@ -1,0 +1,101 @@
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: &ignored
+      - '**.md'
+      - 'docs/**'
+      - 'docs-site/**'
+      - '.github/FUNDING.yml'
+      - 'CITATION.cff'
+      - 'LICENSE'
+      - '.clang-format'
+      - '.clang-tidy'
+      - '.gitignore'
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: *ignored
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    env:
+      LLVM_VERSION: '21'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: current
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Test reporting rules
+        run: python3 -B -m unittest discover -s current/.github/coverage
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libcmocka-dev gperf clang-$LLVM_VERSION llvm-$LLVM_VERSION
+
+      - name: Identify baseline
+        id: base
+        run: |
+          ref=HEAD
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then ref=HEAD^1; fi
+          echo "sha=$(git -C current rev-parse "$ref")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: baseline.json
+          key: coverage-${{ env.LLVM_VERSION }}-${{ steps.base.outputs.sha }}-${{ hashFiles('current/.github/coverage/collect.sh') }}
+
+      - name: Measure the base commit
+        if: github.event_name == 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          git -C current worktree add --detach ../base HEAD^1
+          (cd base && bash ../current/.github/coverage/collect.sh base)
+          cp base/build-cov/coverage.json baseline.json
+
+      - name: Measure current coverage
+        id: measure
+        working-directory: current
+        run: bash .github/coverage/collect.sh current
+
+      - name: Save successful main measurement for future PRs
+        if: github.ref == 'refs/heads/main'
+        run: cp current/build-cov/coverage.json baseline.json
+
+      - name: Write coverage summary
+        if: >-
+          !cancelled() && hashFiles('current/build-cov/coverage.json') != '' &&
+          hashFiles('current/build-cov/lcov.info') != ''
+        env:
+          CURRENT_OUTCOME: ${{ steps.measure.outcome }}
+        run: python3 current/.github/coverage/report.py >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled() && github.event_name == 'pull_request' && hashFiles('metrics.json') != ''"
+        with:
+          name: coverage-metrics-${{ github.run_attempt }}
+          path: metrics.json
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled() && hashFiles('current/build-cov/html/index.html') != ''"
+        with:
+          name: coverage-html-${{ github.run_attempt }}
+          path: |
+            current/build-cov/html
+            current/build-cov/lcov.info
+            current/build-cov/coverage.json

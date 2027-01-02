@@ -86,6 +86,22 @@ endif()
 
 ## ADD PLATFORM SPECIFIC CODE IF NEED BE.
 
+# LLVM source-based code coverage (Clang only, see .github/workflows/coverage.yml).
+# Local use: cmake -DCMAKE_C_COMPILER=clang -DENABLE_COVERAGE=ON -DUNIT_TESTING=ON
+option(ENABLE_COVERAGE "Enable LLVM source-based code coverage (requires Clang)" OFF)
+
+if(ENABLE_COVERAGE)
+    if(MSVC)
+        message(FATAL_ERROR "ENABLE_COVERAGE is only supported with Clang on Linux")
+    endif()
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "ENABLE_COVERAGE requires Clang (got ${CMAKE_C_COMPILER_ID}); configure with -DCMAKE_C_COMPILER=clang")
+    endif()
+    message(STATUS "Enabling LLVM source-based code coverage")
+    add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
+    add_link_options(-fprofile-instr-generate -fcoverage-mapping)
+endif()
+
 # Source files (recursive)
 file(GLOB_RECURSE SOURCE_FILES CONFIGURE_DEPENDS "src/*.c")
 
@@ -116,6 +132,10 @@ if(build_type STREQUAL "debug")
     if(MSVC)
         target_compile_options(mcc PRIVATE /Od /Zi /RTC1 /MDd
             /fsanitize=address)
+    elseif(ENABLE_COVERAGE)
+        # No sanitizers in coverage builds; instrumentation comes from the
+        # global ENABLE_COVERAGE flags above.
+        target_compile_options(mcc PRIVATE -g -O0 -fno-omit-frame-pointer)
     else()
         target_compile_options(mcc PRIVATE -g -O0 -fsanitize=address
             -fsanitize=leak -fno-omit-frame-pointer)
@@ -167,11 +187,14 @@ function(add_mcc_test TEST_FILE TEST_OUTPUT_DIR TEST_SOURCE_FILES)
         "${TEST_OUTPUT_DIR}")
 
     # Enable address sanitizer and silent unused parameter error
+    # (skipped for coverage builds).
     if(MSVC)
         # Remove complaints about "unused parameter `void **state`" with
         # `/wd4100` flag
         target_compile_options(${TEST_NAME} PRIVATE /fsanitize=address /wd4100)
         target_link_options(${TEST_NAME} PRIVATE /fsanitize=address)
+    elseif(ENABLE_COVERAGE)
+        target_compile_options(${TEST_NAME} PRIVATE -fno-omit-frame-pointer -Wno-unused-parameter)
     else()
         target_compile_options(${TEST_NAME} PRIVATE -fsanitize=address
             -fsanitize=leak -fno-omit-frame-pointer -Wno-unused-parameter)
@@ -193,6 +216,14 @@ if(UNIT_TESTING)
     # Source files for tests (all src/*.c except main.c)
     set(TEST_SOURCE_FILES ${SOURCE_FILES})
     list(REMOVE_ITEM TEST_SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.c")
+
+    # Reuse instrumented objects across all test executables.
+    if(ENABLE_COVERAGE)
+        add_library(coverage_objects OBJECT ${TEST_SOURCE_FILES} ${KEYWORDS_INC})
+        target_include_directories(coverage_objects PRIVATE "include/" ${KEYWORDS_INC_DIR})
+        target_compile_options(coverage_objects PRIVATE -fno-omit-frame-pointer -Wno-unused-parameter)
+        set(TEST_SOURCE_FILES "$<TARGET_OBJECTS:coverage_objects>")
+    endif()
 
     # Unit test files
     file(GLOB_RECURSE TEST_FILES CONFIGURE_DEPENDS "tests/unit/*.c")
